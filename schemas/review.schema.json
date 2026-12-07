@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:live-topic-clipper:review:v1",
+  "title": "Canonical review v1",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema_version", "run_id", "coverage", "items", "not_observed_topic_ids"],
+  "properties": {
+    "schema_version": {"const": 1}, "run_id": {"type": "string", "minLength": 1},
+    "coverage": {"type": "array", "items": {"$ref": "#/$defs/range"}},
+    "not_observed_topic_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+    "items": {
+      "type": "array", "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["topic_id", "start", "end", "title", "status", "reason", "evidence_ids", "exclusions"],
+        "properties": {
+          "topic_id": {"type": "string", "minLength": 1}, "title": {"type": "string", "minLength": 1},
+          "start": {"type": "number", "minimum": 0}, "end": {"type": "number", "exclusiveMinimum": 0},
+          "status": {"enum": ["ready", "partial", "held"]}, "reason": {"type": "string", "minLength": 1},
+          "evidence_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+          "exclusions": {"type": "array", "items": {
+            "type": "object", "additionalProperties": false, "required": ["start", "end", "reason"],
+            "properties": {"start": {"type": "number", "minimum": 0}, "end": {"type": "number", "exclusiveMinimum": 0}, "reason": {"type": "string", "minLength": 1}}
+          }}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "range": {"type": "object", "additionalProperties": false, "required": ["start", "end"],
+      "properties": {"start": {"type": "number", "minimum": 0}, "end": {"type": "number", "exclusiveMinimum": 0}}}
+  },
+  "$comment": "review.py additionally enforces run identity, duration, start<end, complete coverage, intersecting real evidence, blocked topics, topic overlap and global exclusions. Schema conformance alone cannot authorize export or prove semantic review."
+}

@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "run_id": "REPLACE_WITH_ACTUAL_FULL_RUN_ID",
+  "coverage": [{"start": 0, "end": 12}],
+  "items": [
+    {
+      "topic_id": "T001", "start": 2, "end": 5.4,
+      "title": "观点与论据如何闭环", "status": "ready",
+      "reason": "虚构样例：两段证据包含判断标准、解释及结论，边界仍需用当前视频回听。",
+      "evidence_ids": ["S000002", "S000003"], "exclusions": []
+    },
+    {
+      "topic_id": "T002", "start": 6, "end": 7.4,
+      "title": "尚未展开的后续问题", "status": "partial",
+      "reason": "虚构样例：提出分层后中断，明确作为不完整片段。",
+      "evidence_ids": ["S000004"], "exclusions": []
+    },
+    {
+      "topic_id": "T003", "start": 8, "end": 9.1,
+      "title": "禁用示例", "status": "held",
+      "reason": "话题表明确禁用，记录观察但不导出。",
+      "evidence_ids": ["S000005"],
+      "exclusions": [{"start": 8, "end": 9.5, "reason": "示例禁用范围"}]
+    }
+  ],
+  "not_observed_topic_ids": []
+}

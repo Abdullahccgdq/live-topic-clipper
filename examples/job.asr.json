@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "project_id": "本地离线ASR示例",
+  "video": "input/live.mov",
+  "topics": "topics.csv",
+  "output_dir": "output",
+  "tools": {"ffmpeg": "ffmpeg", "ffprobe": "ffprobe"},
+  "asr": {
+    "python": "existing-asr-env/Scripts/python.exe",
+    "model": "existing-local-model",
+    "device": "cuda",
+    "compute_type": "int8_float16",
+    "chunk_seconds": 600,
+    "context_seconds": 5,
+    "language": "zh",
+    "vad_filter": true
+  },
+  "review": {"window_seconds": 2100, "context_seconds": 30}
+}

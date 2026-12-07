@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:live-topic-clipper:job:v1",
+  "title": "live-topic-clipper job v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "project_id", "video", "topics", "output_dir"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "project_id": {"type": "string", "minLength": 1},
+    "video": {"type": "string", "minLength": 1},
+    "topics": {"type": "string", "minLength": 1},
+    "output_dir": {"type": "string", "minLength": 1},
+    "transcript": {"type": "string", "minLength": 1},
+    "tools": {
+      "type": "object", "additionalProperties": false,
+      "properties": {"ffmpeg": {"type": "string", "minLength": 1}, "ffprobe": {"type": "string", "minLength": 1}}
+    },
+    "asr": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "python": {"type": "string", "minLength": 1}, "model": {"type": "string", "minLength": 1},
+        "device": {"enum": ["cuda", "cpu"]}, "compute_type": {"type": ["string", "null"]},
+        "language": {"type": "string", "minLength": 1}, "vad_filter": {"type": "boolean"},
+        "chunk_seconds": {"type": "number", "exclusiveMinimum": 0}, "context_seconds": {"type": "number", "minimum": 0}
+      }
+    },
+    "review": {
+      "type": "object", "additionalProperties": false,
+      "properties": {"window_seconds": {"type": "number", "exclusiveMinimum": 0}, "context_seconds": {"type": "number", "minimum": 0}}
+    },
+    "export": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "head_margin_seconds": {"type": "number", "minimum": 0}, "tail_margin_seconds": {"type": "number", "minimum": 0},
+        "keyframe_lookback_seconds": {"type": "number", "exclusiveMinimum": 0}, "max_start_pre_roll_seconds": {"type": "number", "exclusiveMinimum": 0},
+        "decode_seconds": {"type": "number", "exclusiveMinimum": 0}
+      }
+    }
+  },
+  "anyOf": [
+    {"required": ["transcript"]},
+    {"required": ["asr"], "properties": {"asr": {"required": ["model"]}}}
+  ],
+  "$comment": "The standard-library controller enforces these settings and cross-field/path/media rules. No jsonschema installation is required."
+}
