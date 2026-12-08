@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:live-topic-clipper:job:v2",
+  "title": "live-topic-clipper job v2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "project_id", "video", "topics", "output_dir"],
+  "properties": {
+    "schema_version": {"const": 2},
+    "project_id": {"type": "string", "minLength": 1},
+    "video": {"type": "string", "minLength": 1},
+    "topics": {"type": "string", "minLength": 1},
+    "output_dir": {"type": "string", "minLength": 1},
+    "tools": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ffmpeg": {"type": "string", "minLength": 1},
+        "ffprobe": {"type": "string", "minLength": 1}
+      }
+    },
+    "transcript": {"type": "string", "minLength": 1},
+    "asr": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["model"],
+      "properties": {
+        "python": {"type": "string", "minLength": 1},
+        "model": {"type": "string", "minLength": 1},
+        "device": {"enum": ["cuda", "cpu"]},
+        "compute_type": {"type": ["string", "null"]},
+        "chunk_seconds": {"type": "number", "exclusiveMinimum": 0},
+        "context_seconds": {"type": "number", "minimum": 0},
+        "language": {"type": "string", "minLength": 1},
+        "vad_filter": {"type": "boolean"}
+      }
+    }
+  },
+  "oneOf": [
+    {"required": ["transcript"], "not": {"required": ["asr"]}},
+    {"required": ["asr"], "not": {"required": ["transcript"]}}
+  ],
+  "$comment": "Paths are relative to the job file unless absolute. The controller enforces existing resources and cross-field rules."
+}

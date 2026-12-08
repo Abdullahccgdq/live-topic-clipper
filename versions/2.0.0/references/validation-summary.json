@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "version": "2.0.0",
+  "completed_at": "2026-12-08T13:33:28.911229+08:00",
+  "passed": true,
+  "tests_run": 33,
+  "failures": 0,
+  "errors": 0,
+  "skipped": [],
+  "elapsed_seconds": 7.037,
+  "platform": "Windows",
+  "python_version": "3.11.9",
+  "source_unchanged_during_tests": true,
+  "local_acceptance_report": ".validation/acceptance-20261208-133321-ee617331/report.json",
+  "scope": "Synthetic media, extraction rules, CSV/XLSX/SRT inputs, subtitle timing, resume, delivery completeness and ASR chunk timeline logic.",
+  "not_tested": ["real-source semantic topic retrieval", "ASR model inference or recognition accuracy", "installation in another host", "other operating systems"],
+  "tested_files_sha256": {
+    "scripts/asr.py": "c2c56d05e1e55946911e3f7d0e06db246c89fff6e59bb0cba8d11bab7011b214",
+    "scripts/clipper.py": "a0285f78a96aa9d8cee26c59d7417da3cefa1d5b5c4094696a114b493d2495c1",
+    "scripts/common.py": "0508950e6bdd6a0c6f3a374258a7da96cd6fcd54dbb8736ca9ea644d71527d09",
+    "scripts/inputs.py": "f4442e2593492c8c2f7a24723727ae3044f765583f08bb9a59d829b4d3ed4227",
+    "scripts/media.py": "0a09eb34633433bc3fc289131091667422f90cb707714922537bd5ffa028aecd",
+    "scripts/package_skill.py": "e84647b4187fb91ccbd063389be8cd4c99b5dc983a74076c424bfd94cf3c1c23",
+    "scripts/planner.py": "5dcbcf66c6d8a82748ece31707b1e75b6ced282d75e52f1da33368af7a001247",
+    "tests/test_controller.py": "ec8e5be11d53b76f7eab21a2bf9715ef127b2ea852aefe46ab456b5be5284e84",
+    "tests/test_media.py": "5959e43640c6e6824e782fa362d77726613ae80cf058de41d128eb8a11932e62",
+    "tests/test_planner_inputs.py": "18ad51eef421868bfb2db66cdfad2081661c8917b37df4b9cb2d9df453a77af8"
+  }
+}
