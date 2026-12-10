@@ -1,0 +1,6 @@
+.validation/
+dist/
+__pycache__/
+*.py[cod]
+.env
+.env.*

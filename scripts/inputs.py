@@ -21,10 +21,7 @@ _ALIASES = {
     "id": ("id", "topic_id", "编号", "话题id", "话题编号"),
     "title": ("title", "标题", "话题", "主题"),
     "content": ("content", "内容", "观点"),
-    "category": ("category", "分类"),
     "notes": ("notes", "备注"),
-    "score": ("score", "评分", "分数"),
-    "blocked": ("blocked", "禁用", "不剪"),
 }
 _HEADER_NAMES = {alias.casefold(): name for name, aliases in _ALIASES.items() for alias in aliases}
 
@@ -68,33 +65,6 @@ def _topic_text(value, label):
     return str(value)
 
 
-def _blocked(value, label):
-    if _blank(value):
-        return False
-    if isinstance(value, bool):
-        return value
-    if type(value) is int and value in (0, 1):
-        return bool(value)
-    if isinstance(value, str):
-        token = value.strip().casefold()
-        if token in {"true", "1", "yes", "y", "是", "禁用", "不剪"}:
-            return True
-        if token in {"false", "0", "no", "n", "否", "启用", "可剪"}:
-            return False
-    raise ClipError(f"{label} must explicitly be true/false, 1/0, yes/no or 是/否")
-
-
-def _score(value, label):
-    if _blank(value):
-        return None
-    if isinstance(value, str):
-        try:
-            value = float(value.strip())
-        except ValueError as exc:
-            raise ClipError(f"{label} must be a finite numeric score") from exc
-    return _number(value, label)
-
-
 def _normalise_topics(rows):
     result, identifiers = [], set()
     for index, row in enumerate(rows, 1):
@@ -118,10 +88,7 @@ def _normalise_topics(rows):
         identifiers.add(identifier)
         result.append({"id": identifier, "title": title,
                        "content": _topic_text(values.get("content"), f"Topic {identifier} content"),
-                       "category": _topic_text(values.get("category"), f"Topic {identifier} category"),
-                       "notes": _topic_text(values.get("notes"), f"Topic {identifier} notes"),
-                       "score": _score(values.get("score"), f"Topic {identifier} score"),
-                       "blocked": _blocked(values.get("blocked"), f"Topic {identifier} blocked")})
+                       "notes": _topic_text(values.get("notes"), f"Topic {identifier} notes")})
     return result
 
 

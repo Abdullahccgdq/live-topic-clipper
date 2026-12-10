@@ -1,122 +1,60 @@
 {
   "schema_version": 1,
-  "name": "live-topic-clipper",
-  "version": "1.0.0",
-  "validation_date": "2026-12-07",
-  "recorded_at": "2026-12-07T12:37:59+08:00",
+  "version": "2.1.0",
+  "completed_at": "2026-12-10T14:55:40.526054+08:00",
   "passed": true,
+  "tests_run": 48,
+  "failures": 0,
+  "errors": 0,
+  "skipped": [],
+  "elapsed_seconds": 19.794,
   "platform": "Windows",
-  "unit_media_controller_python": "3.11.9",
-  "bytecode_disabled": true,
-  "suites": [
-    {
-      "name": "unit",
-      "passed": true,
-      "elapsed_seconds": 1.535071100001005,
-      "tests_passed": 85
-    },
-    {
-      "name": "media",
-      "passed": true,
-      "elapsed_seconds": 7.6888670999996975,
-      "cases": [
-        {
-          "name": "fixtures",
-          "passed": true
-        },
-        {
-          "name": "bframes-aac-export",
-          "passed": true
-        },
-        {
-          "name": "video-only-export",
-          "passed": true
-        },
-        {
-          "name": "rotation-export",
-          "passed": true
-        },
-        {
-          "name": "nonzero-origin-export",
-          "passed": true
-        },
-        {
-          "name": "source-end-origin",
-          "passed": true
-        },
-        {
-          "name": "controller-tail-regression",
-          "passed": true
-        },
-        {
-          "name": "receipt-reuse-and-changed-input",
-          "passed": true
-        },
-        {
-          "name": "orphan-mov-rejection",
-          "passed": true
-        },
-        {
-          "name": "exclusions",
-          "passed": true
-        }
-      ],
-      "retained_report_relative_to_skill": ".validation/media-unique/acceptance-20261207-1235/report.json"
-    },
-    {
-      "name": "controller",
-      "passed": true,
-      "elapsed_seconds": 6.375165200000993,
-      "clips": 2,
-      "held": 1,
-      "unresolved": [
-        "T005"
-      ],
-      "retained_report_relative_to_skill": ".validation/acceptance-20261207-1235/controller/report.json"
-    },
-    {
-      "name": "xlsx",
-      "passed": true,
-      "elapsed_seconds": 4.665946799999801,
-      "openpyxl": "3.1.5",
-      "formula_rejected": true,
-      "retained_report_relative_to_skill": ".validation/acceptance-20261207-1235/xlsx/report.json"
-    }
+  "python_version": "3.12.14",
+  "numpy_version": "2.3.5",
+  "openpyxl_version": "3.1.5",
+  "source_unchanged_during_tests": true,
+  "same_source_in_both_environments": true,
+  "local_acceptance_report": ".validation/finish-210-20261210-144259/python312/report.json",
+  "compatibility": {
+    "python_version": "3.11.9",
+    "numpy_available": false,
+    "openpyxl_version": "3.1.5",
+    "tests_discovered": 48,
+    "tests_passed": 40,
+    "failures": 0,
+    "errors": 0,
+    "skipped_count": 8,
+    "skipped_scope": "NumPy-dependent signal algorithms and external-audio integration fixtures; fully exercised in the primary Python 3.12 environment",
+    "elapsed_seconds": 12.579,
+    "source_unchanged_during_tests": true,
+    "local_acceptance_report": ".validation/finish-210-20261210-144259/python311/report.json"
+  },
+  "scope": "Synthetic copy/accurate media, B-frame/HLG metadata, external-audio synchronization and replacement, Extensible PCM24/RF64, 600-second in-memory positive/negative clock drift, subtitles, resume, extraction rules, delivery completeness, CSV/XLSX/SRT and ASR chunk timeline logic.",
+  "long_drift_cases": {"duration_seconds": 600, "offset_seconds": 0.14, "max_offset_seconds": 0.15, "drift_ppm": [1200, -1300], "proxy_io_mocked": true, "signal_matching_and_fit_real": true},
+  "first_attempt_failure_preserved": ".validation/finish-210-20261210-140030/python312/report.json",
+  "not_tested": [
+    "real-source semantic topic retrieval and subtitle accuracy",
+    "ASR model inference or recognition accuracy",
+    "actual listening, unchanged timbre or subjective dryness",
+    "multi-hour media performance or memory use",
+    "all parameter combinations at the supported drift limits",
+    "full-frame video content verification or full-file production fingerprints",
+    "Python 3.10 execution",
+    "installation or execution in other hosts",
+    "other operating systems"
   ],
   "tested_files_sha256": {
-    "examples/job.asr.json": "81c52b8756aa9f84bb0f2e2d1a9d4e2c480c51dbc2b3bd2a724251131e229e9b",
-    "examples/job.import.json": "761bff2f2523ce95ed69671e74d16e3f1e81e70f37c9ecff284ffb7e268f5cc8",
-    "examples/review.example.json": "8bc1ef73fc5e211351b06ce1f044a6caf9707402df06d732117002855e0699b7",
-    "examples/topics.csv": "b61bd7925e7b0504870c3d184d84f9f32da68a958e62905ef2398f3b4d487630",
-    "examples/transcript.srt": "8ce0a1f60c4c6742c8cbd3389233a847b138ce3442db48dfc03c290d89135573",
-    "references/review-protocol.md": "60cb0b2c46452abb617503c4a64793128e6744660eda0b536892569b1c9466b8",
-    "schemas/job.schema.json": "646519f674ba10fdf22fbeb23860c08f875b915707c3e94a2a01d89214425239",
-    "schemas/review.schema.json": "5ae90566a784f71ace18a02b394514947561292cd453331217e07c286a5dd80d",
     "scripts/asr.py": "c2c56d05e1e55946911e3f7d0e06db246c89fff6e59bb0cba8d11bab7011b214",
-    "scripts/clipper.py": "f6085bd756605ac4563ea4f9404f3c65c3135f6a0ff7229357eeb93ce2c5305e",
-    "scripts/common.py": "f0c747eb69daa2f75c4a7d7e14fec4092f9ad859660fcf540556c1f08c860d5d",
-    "scripts/inputs.py": "7143ff604ed8010394e4e357d5292b73d4f9174ef18bcfe312b8ffbc698dfd9b",
-    "scripts/media.py": "fe08e2f1d04f5ad470d997196614f7df0c7bb4f151c97abfd1d0e97e1cfd371f",
-    "scripts/package_skill.py": "36bc5989254f5602f8e9399f8161040ef30f833db4beaaa030f31585845bc053",
-    "scripts/review.py": "c6dfc621b6221d1f0e6966f5aa175e6c1904de4f58e0751a9969e798df2badae",
-    "tests/integration_controller.py": "1efeb833e4ea6358865eac8fddd1fd320e049665251b0a2a2a4708bdc24d5335",
-    "tests/integration_media.py": "c8f4d06be1c7f7103d9e997e511311493dc145c6b57377869756b1101a098598",
-    "tests/integration_xlsx.py": "0765a3f5541c3586c25208e27bd12de69dcd26246e7a09d744b0025259a601d2",
-    "tests/test_asr_unit.py": "596352ab0eba5f85e87c64f4969dbde59272dc7392dc3b6bd1e10dc81d7ab134",
-    "tests/test_common_unit.py": "ca01341110587f0e277f41bd9e5ff1db30e33edfaa4956bd604b7ae65ced0507",
-    "tests/test_controller_unit.py": "ebee924d37fe7bfcfbfdba6f27b83f457fa38c6f120d80e3225f0e3aba6b9851",
-    "tests/test_media_unit.py": "f1e4716108b0bff93a5297d96a3c539888f4083e2d7be5de2e443e95db59bd39",
-    "tests/test_review_unit.py": "fc5692da1f96d48beb4a47f80eaedb9b3ab71b7dc52e722f248c5f88ddf15f40",
-    "SKILL.md": "ed94a060d8f814ae7ad3279616eba8538b0644da6af29f701061311fa311186b",
-    "README.md": "1c793ae0bf908bdfd8f88f58306eb6edf69453e39c276b00c8214d9041be3f16",
-    "CONTRACT.md": "5c6b332a914e1314d4b77440d36dea9fe42d778bcf7b09b9c844b68f20c086d8"
-  },
-  "validation_document_sha256": "d02cec033cb08f3414b9ab8ef2ce508a4b15e6d506a60292daf91840cfc3789f",
-  "detailed_artifacts_in_distribution": false,
-  "limits": [
-    "Synthetic media and fictional transcript only; original footage was not processed.",
-    "ASR lifecycle/cache validation only; no fresh model inference or GPU validation.",
-    "Production file identities are sampled; bounded packet/decode checks are not full-file or semantic verification.",
-    "Not installed; no Profile, dependencies, original tools or original footage changed."
-  ]
+    "scripts/audio.py": "7405e5d4c807c9e524e7d907dea34065db115135ca58606a33990c47c5f08bf5",
+    "scripts/clipper.py": "7ed9f4d3d93f994880605a4b8b7ba17ce5ae03a5e25ecc83062f1b48979b69b7",
+    "scripts/common.py": "0508950e6bdd6a0c6f3a374258a7da96cd6fcd54dbb8736ca9ea644d71527d09",
+    "scripts/inputs.py": "f4442e2593492c8c2f7a24723727ae3044f765583f08bb9a59d829b4d3ed4227",
+    "scripts/media.py": "812e78129e91d68ed112cdd01a35ee9ef02042c9800ec8ec32f0139225af20b4",
+    "scripts/package_skill.py": "69954b7e14704fbc34b6cc34e1d2f778db8669da4334a1a990b94de2c613bf66",
+    "scripts/planner.py": "648e5ed0097cb494ea297d39967ae4e0e861751906812fa43cfbca24e4ebab75",
+    "tests/test_audio.py": "3fe3651b54eeef3eb3d2dab48110b5b84b5ac8b533a325998979ac3c59f82bb8",
+    "tests/test_controller.py": "bb51def236b6ec84d635e0284b56b631eb044243f2c692e82fca64f7df0ffa75",
+    "tests/test_media.py": "eddfac2a1f7fb1688ad7bb6ee218888aad52d8227dd5815f74ee27d0deccc084",
+    "tests/test_planner_inputs.py": "18ad51eef421868bfb2db66cdfad2081661c8917b37df4b9cb2d9df453a77af8"
+  }
 }

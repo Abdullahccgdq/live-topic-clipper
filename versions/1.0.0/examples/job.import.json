@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "project_id": "直播话题切片示例",
+  "video": "input/live.mov",
+  "topics": "topics.csv",
+  "transcript": "transcript.srt",
+  "output_dir": "output",
+  "tools": {"ffmpeg": "ffmpeg", "ffprobe": "ffprobe"},
+  "review": {"window_seconds": 2100, "context_seconds": 30},
+  "export": {
+    "head_margin_seconds": 0.7,
+    "tail_margin_seconds": 0.7,
+    "keyframe_lookback_seconds": 10,
+    "max_start_pre_roll_seconds": 12,
+    "decode_seconds": 0.6
+  }
+}

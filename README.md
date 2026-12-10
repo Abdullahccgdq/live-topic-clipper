@@ -1,103 +1,124 @@
-# live-topic-clipper 1.0.0
+# live-topic-clipper 2.1.0
 
-将长直播或访谈按话题表定位、审阅、导出为原编码流 MOV，生成字幕、文本与交付索引。Agent 负责语义理解与边界判断；脚本负责可重复执行、证据范围校验和媒体检查。
+按话题表从长直播、访谈或长视频中找全每个话题的所有出现，导出独立视频、字幕和原素材时间说明。2.1.0 默认复制视频流，并可一次性对齐、轻度优化完整外录，用它替换各段的原音轨。
 
-## 包含什么
+## 运行前提
 
-- [SKILL.md](SKILL.md)：DSH 技能入口，含权限与质量闸门。
-- [控制器](scripts/clipper.py)：预检、准备转写、分窗、审阅校验、导出、验收。
-- [ASR](scripts/asr.py)：现有本地模型，分块上下文、词时间、概率与校验缓存。
-- [媒体模块](scripts/media.py)：安全关键帧定位、原流 MOV、元数据与首尾解码检查。
-- [审阅协议](references/review-protocol.md)、[样例](examples/job.import.json)、[配置 schema](schemas/job.schema.json)、[审阅 schema](schemas/review.schema.json)。
+使用已有 Python 3.10+、FFmpeg 和 FFprobe。自动外录同步需要当前 Python 已有 NumPy；手动同步使用用户提供的实测参数。XLSX 话题表需要已有 openpyxl。JSON/CSV 话题及对齐 JSON/SRT 转写可直接导入；新 ASR 需要已有解释器、模型及其依赖。本包不会安装依赖或下载模型。
 
-本包不包含模型、Python 环境、FFmpeg 或原始素材，不运行安装脚本。
+路径相对于 job 文件所在目录。job/plan 的 `schema_version` 仍为 2；run 身份绑定本版全部脚本、输入和配置。旧 run/plan 不能只替换 ID 后复用，升级或改参数后应使用新的输出目录重新 prepare。历史版本及交付保留。
 
-## 环境
+## 使用步骤
 
-Python 3.10+。控制器与导入 JSON/CSV/SRT 路径使用标准库；XLSX 话题表可选 `openpyxl`。ASR 需要配置中现有解释器已安装 `faster-whisper`、`ctranslate2`、`numpy`，CUDA 模式还需要该环境已有的驱动与 CUDA 库。CPU 可选 `device: cpu`、`compute_type: int8`。只读检查可确认环境，缺项不会自动安装。
-
-FFmpeg 与 FFprobe 必须已经存在，可在 job 内填完整路径，或使用 PATH 中的命令名。MOV 必须支持源编码；不支持时明确失败，不自动转码。源帧率必须能解析。无音轨源可使用已有相对时间转写进行审阅、导出；无法新做 ASR。
-
-## 一次任务
-
-将配置复制到本次工作目录，按当前素材填写。所有配置相对路径都相对于 job 所在目录，包括工具、模型、解释器、话题、转写和输出。
-
-- 已有 JSON/SRT 转写：参考 [job.import.json](examples/job.import.json)。导入转写必须与视频相对时间对齐，脚本只验证范围，无法从数字证明内容对齐。
-- 需要离线 ASR：参考 [job.asr.json](examples/job.asr.json)。必须填已有解释器与模型，不使用在线模型 ID。
-- 话题输入支持 JSON、CSV、XLSX。表头可用英文规范字段，或编号/话题ID、标题/话题、内容/观点、分类、备注、评分/分数、禁用/不剪。规范格式见 [topics.csv](examples/topics.csv)。没有 ID 时按行生成 T001。禁用值不能使用含糊标记；公式字段请在 Excel 另存为值后再用。
-
-PowerShell 示例（先将占位路径替换为实际完整路径）：
-
-```powershell
-$py = 'C:\existing-python\python.exe'
-$script = 'C:\skills\live-topic-clipper\scripts\clipper.py'
-$job = 'D:\current-project\job.json'
-& $py -B $script inspect --job $job
-& $py -B $script prepare --job $job
+```text
+prepare → Agent 按话题查找全部出现 → export（自动检查）
+check：需要再次核对时使用
 ```
 
-`inspect` 会写入新 run 的预检记录和普通日志，因此需要本次输出目录的写入授权。返回源时长、音轨、话题数、模式与 PCM 空间估算。`prepare` 导入转写或提取保留原时间轴的音频并做离线 ASR，随后生成分窗审阅材料。ASR 较长时用宿主管理的后台任务；等待完成通知或看日志，不重复启动。
+1. 准备原视频、话题表、新的输出目录，以及已有对齐转写或本地 ASR 配置。可选提供完整外录。话题表至少有话题标题，可用内容/备注帮助匹配。
+2. `prepare` 检查输入，有外录时先对齐优化一次，再准备转写和分段检索材料。没有导入转写时，新 ASR 从已对齐外录提取音频；未配置外录则使用原声。
+3. Agent 结合话题和转写定位每次出现。找到 `match_start` 后检查此前最多 20 秒，仅将相关内容纳入 `start`。每段结束于下一独立话题起点，该话题可以不在表中。
+4. 外层 A 内嵌 B 时，A 保留完整外层范围，B 单独保存；B 在回到 A 时结束。跨话题允许重叠；同话题再次出现形成另一段。
+5. `export` 提取视频、按实际视频范围生成字幕及话题说明，完成后自动检查配套文件和时长。不增加价值判断、证据、语义 coverage 或 ready/partial/held 闸门。
 
-默认 ASR 分块 600 秒，上下文 5 秒，中文、词时间、beam=5、VAD。没有拼接删去静音。音频为 16kHz 单声道 PCM16，约每小时 115.2 MB（十进制）。缓存隔离依据源/模型抽样身份、参数和解释器安装包版本，每块另存内容校验。模型文件身份含所有文件名与首尾抽样，不是模型全文件哈希。`prepare --merge-only` 要求分块已完整，仍使用 job 内同一 ASR Python 核验身份。
+## 命令
 
-每次命令返回完整 `run_id` 和 `run_dir`。同一输入、配置、脚本身份得到相同运行目录；参数、话题或导入转写改变生成新目录。保留原身份记录，已有文件不相符时停下，不覆盖。
+`PYTHON` 为已有解释器完整路径，`SCRIPT` 为本包实际保存目录中的 `scripts/clipper.py`：
 
-## 审阅与导出
-
-通读生成的审阅索引和每个窗口，按 [协议](references/review-protocol.md) 写新 review JSON。可参考 [虚构审阅样例](examples/review.example.json)，其中 run_id 和十二秒时间轴必须换成当前实际值。样例文本不是原场直播事实。
-
-```powershell
-$review = 'D:\current-project\review.v1.json'
-& $py -B $script validate-review --job $job --review $review
-& $py -B $script export --job $job --review $review
+```text
+PYTHON -B SCRIPT prepare --job JOB
+PYTHON -B SCRIPT context --job JOB --at SECONDS
+PYTHON -B SCRIPT export --job JOB --plan PLAN
+PYTHON -B SCRIPT check --job JOB --plan PLAN
+PYTHON -B SCRIPT check --job JOB --plan PLAN --mode media
+PYTHON -B SCRIPT --version
 ```
 
-`validate-review` 要求完整时间轴覆盖；禁用话题、未知证据、非有限时间、核心穿过禁用区间、同话题重复重叠等会拒绝。局部审阅仅做结构检查可加 `--allow-partial-coverage`，这种结果不能导出。多份叶子审阅可合并：
+使用 prepare 返回的实际 `run_id`、`run_dir`、转写和模板路径，不猜测目录。`context` 显示匹配点附近的转写上下文。长 ASR、外录处理或重编码通过宿主后台任务运行，保留任务 ID 和日志，完成后收集结果，不重复启动。
 
-```powershell
-& $py -B $script combine-reviews --job $job --parts 'D:\review\W001.json' 'D:\review\W002.json' --output 'D:\actual-run-dir\combined.review.json'
+`check` 默认 `time`：复用导出时实测记录，核对源时间范围、实测时长、文件大小/mtime、字幕和说明。`--mode media` 额外核对输出首尾抽样指纹并重新 FFprobe 基本轨道和时长。两种模式均不证明真实话题找全、逐帧内容正确或实际听感；常规 export 成功后不要求再次检查。
+
+## 导出模式
+
+| 配置 | 视频 | 声音 | 边界与成本 |
+| --- | --- | --- | --- |
+| 默认 `copy` | 原视频编码流复制，`reencoded: false` | 无外录时复制原音轨；有外录时替换为 AAC | 在前后安全关键帧切出，单侧最多扩展 30 秒；包含相邻内容，通常更快 |
+| `accurate` | libx264，默认 CRF18/preset fast，`reencoded: true` | 有声音时 AAC | 尽量贴合选定时间，受源帧和音频包精度限制；增加计算成本，可能改变体积、画质、像素格式和 HDR |
+
+`reencoded` 只描述视频；替换外录在两种模式中都会编码为 AAC。复制模式检查编码、尺寸、像素格式、色彩标签和旋转等已有元数据，但不承诺任意编码/封装均兼容 MOV。无安全关键帧时拒绝复制并提示使用 accurate，不自动转换模式。accurate 不承诺保留 HDR/10 位特性。
+
+job 可配置：
+
+```json
+"export": {"mode": "copy", "preset": "fast", "crf": 18}
 ```
 
-合并输出必须位于当前 run 内的新路径。跨窗口同话题重叠、相互矛盾、边界不清时，父 Agent 先在新的修订中解决，控制器不自动拼接语义。
+preset/crf 只影响 accurate。字幕、替换音轨和话题说明按实际切出的原素材范围生成，同时保留计划选择的范围。
 
-输出按计划修订隔离，包含 `ready` 与 `partial` 分类、MOV/SRT/TXT、每片 receipt、HTML/CSV 索引和交付清单。`held` 不导出。源流复制的实际起点可早于核心切点，字幕偏移通过第一个视频编码包的源/输出时间对应计算。禁用区间对实际扩展后的区间仍生效；没有安全关键帧会停止，不放宽规则强出。
+## 外录同步与优化
 
-```powershell
-& $py -B $script verify-delivery --delivery 'D:\actual-delivery-directory'
-& $py -B $script status --job $job
+参考 `examples/job.external-audio.json`：
+
+```json
+"external_audio": {
+  "path": "完整外录.wav",
+  "sync": {"mode": "auto", "max_offset_seconds": 120}
+}
 ```
 
-`verify-delivery` 复核已记录的 receipt、输出身份、字幕文本哈希和索引，不重新解码全部视频。导出时的媒体检查结果见每片 receipt。内容修订须另存新的 review，产生独立交付目录；原修订保留。失败后遗留孤立 MOV/音频不视为成功，不覆盖、不自动删除，应保留用于诊断并使用新的输出路径。
+自动同步要求原视频有声音且与外录有共同波形。多点相关估计偏移和线性时钟漂移，要求首、中、尾有效锚点，拒绝静音、周期音、歧义或不一致结果。`max_offset_seconds` 限制视频零点的截距，默认 120 秒，允许大于 0 且不超过 3600 秒。累计搜索包络及窗口内比例搜索支持 ±2000 ppm；最终锚点残差不超过 40 ms。它是抽样信号验证，未采样的中间剪辑仍可能未被发现。
 
-## 验证范围
+无原声、缺 NumPy 或无法唯一同步时，提供用户实测的手动校准：
 
-媒体导出验证：保留首视频和首音轨（有音轨时），视频编码/像素格式/尺寸/色彩/旋转与音频编码/采样率/声道等；首视频包关键帧与源包 SHA256 对应；核心覆盖、关键帧前滚上限、禁用区间；首尾各一小段解码。
-
-上述属于有限验证。源与 MOV 文件身份是路径、大小、mtime 和首尾各 1MiB 抽样；不等同全片哈希。首尾解码不等同完整播放。ASR 可能误识别人名数字，字幕需听校；SRT 导入不伪造词时间。字幕段跨切点时会裁时间但保留原段文字，需回听调整。审阅 coverage 是审阅者声明，脚本不能证明已通读或语义正确。
-
-现有环境改变（例如更换 ASR 依赖版本）若导致同 run 的规范转写不同，会拒绝覆盖。选择新的 output_dir，保留原缓存。空间不足、编码不支持、未知帧率或安全关键帧缺失均明确失败，不自动转码、降质或清理。
-
-## 验证与打包
-
-纯测试不下载或推理，所有新测试产物保留在包内 `.validation`，不自动清理：
-
-```powershell
-& $py -B -m unittest discover -s 'C:\skills\live-topic-clipper\tests' -p 'test_*_unit.py' -v
-& $py -B 'C:\skills\live-topic-clipper\tests\integration_media.py' --ffmpeg 'C:\tools\ffmpeg.exe' --ffprobe 'C:\tools\ffprobe.exe' --output 'C:\skills\live-topic-clipper\.validation\media-unique\run-001'
-& $py -B 'C:\skills\live-topic-clipper\tests\integration_controller.py' --ffmpeg 'C:\tools\ffmpeg.exe' --ffprobe 'C:\tools\ffprobe.exe' --output 'D:\new-controller-test-directory'
-& $py -B 'C:\skills\live-topic-clipper\tests\integration_xlsx.py' --output 'D:\new-xlsx-test-directory'
+```json
+"sync": {"mode": "manual", "offset_seconds": 0.25, "drift_ppm": 600}
 ```
 
-只对新建的十至十二秒合成素材测试，不需要原场素材。媒体集成测试使用已有 Python 3.11，且输出必须是包内 `.validation/media-unique` 下未存在的新目录。XLSX 集成测试使用已有 `openpyxl`。本版 [验证记录](VALIDATION.md) 和 [机器可读摘要](references/validation-summary.json) 随最终包提供。打包脚本只选 skill、文档、schema、样例和脚本/测试；不会收进 `.validation`、原片、模型、环境和用户结果。
+参数含义：
 
-```powershell
-& $py -B 'C:\skills\live-topic-clipper\scripts\package_skill.py' --output 'C:\skills\live-topic-clipper\dist\live-topic-clipper-1.0.0.zip'
+```text
+external_seconds = (1 + drift_ppm / 1000000) * video_seconds + offset_seconds
 ```
 
-ZIP 已存在时拒绝替换，逐文件 SHA256 校验完成后会生成旁置验证清单。它只生成可审阅包，不安装 skill。
+正 offset 表示外录前面有应去掉的前奏。auto 不填写非零 offset/drift；手动值不由程序独立证明正确。完整录音须覆盖视频，只有测得首尾各不超过 0.1 秒的小缺口可补齐；明显缺失不生成大片静音。
 
-## DSH 放置与安装边界
+支持已有 FFmpeg 可读的单/双声道录音，不自动下混多声道。整段校时及优化一次，缓存成 48 kHz/24 位 PCM WAV（可为 Extensible/RF64），每段从此音轨取声，不混入原视频声音。链路包含轻度高通/降噪、80% 降噪支路和 20% 原声支路混合、最多 6 dB 固定增益及峰值保护；最终独立解码测量帧数、响度和真峰值，真峰值高于 -1 dBTP 拒绝完成。
 
-已核对 DSH `0.2.2-rc.5` 的目录式 skill：目录内需要带 YAML `name`/`description` 的 [SKILL.md](SKILL.md)，附属脚本以技能目录为资源基准。当前交付目录和 ZIP 是可审阅包，制作完成不等于已安装或已在本会话注册。
+保留自然动态，不做连续压缩、噪声门、混响或说话人分离。时钟校正会带来与漂移相应的微小速度/音高变化。主播与观众已混录时会共同受处理；程序无法保证修复原有削波和编码损失。未实际试听，不承诺音色完全不变或干涩感已消除。优化录音、波形锚点和测量报告都保存在本 run 的私有 `.work`，不作为额外用户交付文件。
 
-当前版本支持项目技能根 `.dsh/skills`、`.agents/skills` 以及用户技能根。安装前应确定具体目标并按用户权限要求说明路径与操作；选择项目范围通常便于隔离。此包不写 Profile、不修改技能目录、不运行 Plugin Manager。只有用户明确批准放置后再复制整个 `live-topic-clipper` 目录；验证技能目录中的名称和入口可发现，再报告安装状态。
+## 计划格式
+
+```json
+{
+  "schema_version": 2,
+  "run_id": "当前 prepare 返回的 run_id",
+  "clips": [
+    {"topic_id": "T001", "match_start": 15.0, "start": 0.0, "next_topic_start": 40.0}
+  ],
+  "not_found_topic_ids": []
+}
+```
+
+所有时间从原视频零点起算。`0 <= start <= match_start < end <= 视频时长`，前移不超过 20 秒。`next_topic_start: null` 表示原视频物理末尾。不要添加 evidence、coverage、status、reason 或输出路径；不能因转写空白而臆造未找到话题。
+
+## 交付与续跑
+
+```text
+output_dir/交付/
+├─ T001_话题A/
+│  ├─ 说明.txt
+│  ├─ 001.mov
+│  ├─ 001.srt
+│  ├─ 002.mov
+│  └─ 002.srt
+└─ T002_话题B/
+   ├─ 说明.txt
+   ├─ 001.mov
+   └─ 001.srt
+```
+
+同话题多段从 `001` 递增；每个视频有同编号字幕，每话题一份说明。说明记录源文件、匹配点、选定及实际范围、实测时长、嵌套关系、导出和音轨替换情况。无片段话题不建空目录。用户侧不提供 HTML/CSV/总索引/receipt。技术格式详见 `references/extraction-format.md`。
+
+同源码/job/plan 可重跑原命令复用完成视频及准备音轨，补齐缺失配套文件。输入、代码、设置或计划改变，缓存不匹配，或者留有未完成的音频/无完成记录的 MOV 时，保留全部记录，换新输出目录重新 prepare。原视频和录音不改写，不自动清理或发布。
+
+验收结果和验证边界见 `VALIDATION.md`，源码绑定见 `references/validation-summary.json`。本版仅在所列本地环境验收；真实长素材检索、真实听感、ASR 模型识别、跨宿主和其他系统的效果需要各自实测。

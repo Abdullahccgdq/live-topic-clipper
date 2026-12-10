@@ -72,36 +72,25 @@ def confined(root, relative):
 
 
 def _publish(path, data):
-    """Publish without replacement. Retain failed staging files for inspection."""
+    """Create one file without replacement or user-visible staging artifacts."""
     path = Path(path).expanduser().absolute()
     if path.is_symlink():
         raise ClipError(f'Refusing a symlink artifact: {path}')
     path.parent.mkdir(parents=True, exist_ok=True)
-    parent = path.parent.resolve()
-    path = parent / path.name
+    path = path.parent.resolve() / path.name
     if path.exists():
         if not path.is_file() or path.read_bytes() != data:
-            raise ClipError(f'Existing artifact differs; use a new run/revision, never overwrite: {path}')
+            raise ClipError(f'Existing artifact differs; use a new output_dir: {path}')
         return path
-    pending = parent / f'.{path.name}.{uuid.uuid4().hex}.pending'
-    if pending.parent.resolve() != parent or path.parent.resolve() != parent:
-        raise ClipError('Staging/final artifact parent changed')
-    with pending.open('xb') as stream:
-        stream.write(data)
-        stream.flush()
-        os.fsync(stream.fileno())
     try:
-        if os.name == 'nt':
-            # Windows rename is atomic and refuses an existing destination.
-            pending.rename(path)
-        else:
-            # link gives no-clobber publication on POSIX; staging link is retained
-            # because this skill never deletes even its own temporary artifacts.
-            os.link(pending, path)
+        with path.open('xb') as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
     except FileExistsError as exc:
         if path.is_file() and path.read_bytes() == data:
             return path
-        raise ClipError(f'Concurrent artifact conflict (staging retained): {path}') from exc
+        raise ClipError(f'Concurrent artifact conflict; files retained: {path}') from exc
     return path
 
 

@@ -1,0 +1,4 @@
+id,title,content,category,notes,score,blocked
+T001,如何判断一段内容完整,观点与论据形成闭环,内容判断,示例话题不是原场直播事实,8,false
+T002,尚未讲完的话题,结尾中断且仍缺结论,例外处理,应明确标记partial或held,6,false
+T003,禁止导出的话题,仅用于演示禁用区间,例外处理,只能held且补充全局禁用区间,0,true

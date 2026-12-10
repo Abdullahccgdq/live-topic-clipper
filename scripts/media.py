@@ -1,427 +1,391 @@
-"""Verified stream-copy MOV export; every subprocess writes regular-file logs.
+"""Fast keyframe stream-copy or accurate clip export, optionally replacing audio.
 
-These checks establish bounded decoding and sampled packet correspondence. They
-do not claim complete packet hashing, full listening, or frame-accurate recoding.
+Only short boundary packet windows are probed. A MOV's public companion files are
+created by the controller; private fingerprints/timing records allow safe reuse.
 """
 from __future__ import annotations
 
 from fractions import Fraction
 import math
-import os
 from pathlib import Path
-import shutil
-
-from common import (ClipError, fingerprint, json_hash, probe_media, read_json,
-                    run_command, safe_name, write_json)
-
-SCHEMA_VERSION = 1
-IMPLEMENTATION = "live-topic-clipper-media-v2"
-DEFAULTS = {"head_margin_seconds": 0.7, "tail_margin_seconds": 0.7,
-            "keyframe_lookback_seconds": 10.0, "max_start_pre_roll_seconds": 12.0,
-            "decode_seconds": 0.6}
 
 
-def _number(value, label: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
-        raise ClipError(f"{label} must be finite numeric data")
+from common import (ClipError, confined, fingerprint, full_sha256, json_hash,
+                    probe_media, read_json, run_command, safe_name, tool_path, write_json)
+
+VIDEO_ENCODER = 'libx264'
+VIDEO_CRF = '18'
+VIDEO_PRESET = 'fast'
+AUDIO_ENCODER = 'aac'
+AUDIO_BITRATE = '192k'
+MAX_BOUNDARY_SECONDS = 30.0
+
+
+def _finite(value, label):
+    if isinstance(value, bool):
+        raise ClipError(f'{label} must be finite seconds')
     try:
-        result = float(value)
-    except (ValueError, TypeError) as exc:
-        raise ClipError(f"{label} must be finite numeric data") from exc
-    if not math.isfinite(result):
-        raise ClipError(f"{label} must be finite numeric data")
-    return result
-
-
-def _first_stream(info: dict, kind: str, required: bool = False) -> dict | None:
-    streams = info.get("streams", [])
-    stream = next((s for s in streams if s.get("codec_type") == kind), None)
-    if required and stream is None:
-        raise ClipError(f"A {kind} stream is required")
-    return stream
-
-
-def _frame_seconds(stream: dict) -> float:
-    for key in ("avg_frame_rate", "r_frame_rate"):
-        try:
-            rate = float(Fraction(str(stream.get(key, "0/1"))))
-            if math.isfinite(rate) and rate > 0:
-                return 1.0 / rate
-        except (ValueError, ZeroDivisionError, OverflowError):
-            pass
-    raise ClipError("Cannot determine a frame-sized timing tolerance from source video rate")
-
-
-def _rotation(stream: dict) -> float | None:
-    for item in stream.get("side_data_list", []):
-        if "rotation" in item:
-            return _number(item["rotation"], "rotation") % 360
-    for key, value in stream.get("tags", {}).items():
-        if key.lower() == "rotate":
-            return _number(value, "rotation") % 360
-    return None
-
-
-def _duration(info: dict) -> float:
-    value = _number(info.get("format", {}).get("duration"), "media duration")
-    if value <= 0:
-        raise ClipError("Media duration must be positive")
+        value = float(value)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ClipError(f'{label} must be finite seconds') from exc
+    if not math.isfinite(value):
+        raise ClipError(f'{label} must be finite seconds')
     return value
 
 
-def _origin(info: dict) -> float:
-    value = info.get("format", {}).get("start_time")
-    if value is None:
-        value = (_first_stream(info, "video", True) or {}).get("start_time", 0)
-    return _number(value, "media start time")
+def _stream_duration(stream):
+    if stream.get('duration') not in (None, 'N/A'):
+        result = _finite(stream['duration'], 'Stream duration')
+        return result if result > 0 else None
+    try:
+        result = float(stream['duration_ts']) * float(Fraction(stream['time_base']))
+        return result if math.isfinite(result) and result > 0 else None
+    except (KeyError, TypeError, ValueError, ZeroDivisionError):
+        return None
 
 
-def _effective_settings(settings: dict) -> dict:
-    result = {key: _number(settings.get(key, default), key) for key, default in DEFAULTS.items()}
-    for key, value in result.items():
-        if value < 0 or (key in {"keyframe_lookback_seconds", "max_start_pre_roll_seconds", "decode_seconds"} and value == 0):
-            raise ClipError(f"Invalid positive/nonnegative export setting: {key}")
+def _stream_of_type(info, kind):
+    return next((s for s in info.get('streams', [])
+                 if isinstance(s, dict) and s.get('codec_type') == kind), None)
+
+
+def _source_video(info):
+    video = _stream_of_type(info, 'video')
+    if video is None:
+        raise ClipError('Source contains no video stream')
+    return video
+
+
+def source_duration(info):
+    if not isinstance(info, dict):
+        raise ClipError('Source probe result must be an object')
+    video = _stream_of_type(info, 'video')
+    if video is not None and _stream_duration(video) is not None:
+        return _stream_duration(video)
+    spans = [_stream_duration(s) for s in info.get('streams', []) if isinstance(s, dict)]
+    spans = [v for v in spans if v is not None]
+    if spans:
+        return max(spans)
+    fmt = info.get('format', {})
+    length = _finite(fmt.get('duration'), 'Source duration')
+    origin = _finite(fmt.get('start_time', 0), 'Source origin')
+    if origin > 0 and length > origin:
+        length -= origin
+    if length <= 0:
+        raise ClipError('Source duration must be positive')
+    return length
+
+
+def _stream_start(stream, fallback=0.0):
+    if stream.get('start_time') not in (None, 'N/A'):
+        return _finite(stream['start_time'], 'Stream start')
+    try:
+        return float(stream['start_pts']) * float(Fraction(stream['time_base']))
+    except (KeyError, ValueError, TypeError, ZeroDivisionError):
+        return fallback
+
+
+def _video_origin(info):
+    return _stream_start(_source_video(info), _finite(info.get('format', {}).get('start_time', 0), 'Container start'))
+
+
+def _frame_rate(video):
+    for name in ('avg_frame_rate', 'r_frame_rate'):
+        try:
+            value = float(Fraction(str(video.get(name, '0/1'))))
+            if math.isfinite(value) and value > 0:
+                return value
+        except (ValueError, ZeroDivisionError):
+            pass
+    raise ClipError('Cannot determine source frame rate for duration tolerance')
+
+
+def _settings(value):
+    value = {} if value is None else value
+    if not isinstance(value, dict) or set(value) - {'mode', 'preset', 'crf'}:
+        raise ClipError('export settings allow mode, preset and crf only')
+    result = {'mode': 'copy', 'preset': VIDEO_PRESET, 'crf': 18, **value}
+    if result['mode'] not in {'copy', 'accurate'}:
+        raise ClipError('Export mode must be copy or accurate')
+    if result['preset'] not in {'ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium', 'slow', 'slower', 'veryslow'}:
+        raise ClipError('Unknown libx264 preset')
+    if isinstance(result['crf'], bool) or not isinstance(result['crf'], (float, int)) or not 0 <= result['crf'] <= 51:
+        raise ClipError('CRF must be in 0..51')
     return result
 
 
-def _normalize_exclusions(exclusions: list, duration: float) -> list[dict]:
-    if not isinstance(exclusions, list):
-        raise ClipError("Exclusions must be a list")
-    result = []
-    for index, exclusion in enumerate(exclusions):
-        if not isinstance(exclusion, dict):
-            raise ClipError(f"Invalid exclusion {index}")
-        start = _number(exclusion.get("start"), "exclusion start")
-        end = _number(exclusion.get("end"), "exclusion end")
-        if start < 0 or start >= end or end > duration + 1e-6:
-            raise ClipError(f"Exclusion is outside the source timeline: {exclusion}")
-        result.append({"start": start, "end": end, "reason": str(exclusion.get("reason", ""))})
-    return sorted(result, key=lambda x: (x["start"], x["end"], x["reason"]))
+def _packets(path, ffprobe, logs, label, lower, upper, kind='v:0'):
+    # read_intervals seeks to an earlier keyframe. The requested interval is
+    # bounded, and code below also enforces a maximum usable boundary expansion.
+    out, _, _ = run_command([ffprobe, '-v', 'error', '-select_streams', kind,
+        '-read_intervals', f'{max(0.0, lower):.9f}%{upper:.9f}',
+        '-show_packets', '-show_entries', 'packet=pts_time,dts_time,duration_time,flags',
+        '-of', 'json', str(path)], logs, label)
+    packets = read_json(out).get('packets')
+    if not isinstance(packets, list):
+        raise ClipError('Invalid bounded packet probe')
+    return [p for p in packets if 'pts_time' in p and 'dts_time' in p]
 
 
-def _intersects(start: float, end: float, exclusions: list[dict]) -> bool:
-    return any(max(start, ex["start"]) < min(end, ex["end"]) - 1e-9 for ex in exclusions)
+def _packet_end(packet, frame_seconds):
+    return _finite(packet['pts_time'], 'Packet PTS') + _finite(packet.get('duration_time', frame_seconds), 'Packet length')
 
 
-def _padding(start: float, end: float, duration: float, exclusions: list[dict],
-             settings: dict, tolerance: float) -> tuple[float, float, float]:
-    if _intersects(start, end, exclusions):
-        raise ClipError("Clip core intersects an exclusion; revise/hold the review item")
-    desired_start = max(0.0, start - settings["head_margin_seconds"])
-    desired_end = min(duration, end + settings["tail_margin_seconds"])
-    safe_lower = 0.0
-    for exclusion in exclusions:
-        if exclusion["end"] <= start:
-            # Leave two frames for stream timestamp reordering and audio packet padding.
-            bound = exclusion["end"] + tolerance * 2
-            safe_lower = max(safe_lower, bound)
-            desired_start = max(desired_start, bound)
-        elif exclusion["start"] >= end:
-            desired_end = min(desired_end, exclusion["start"] - tolerance * 2)
-    if desired_start > start or desired_end < end:
-        raise ClipError("No safe frame-sized padding around excluded content; hold this boundary for review")
-    return desired_start, desired_end, safe_lower
-
-
-def _validate_metadata(source: dict, output: dict) -> dict:
-    before = _first_stream(source, "video", True)
-    after = _first_stream(output, "video", True)
-    checked = {}
-    unspecified = {None, "", "unknown", "unspecified", "N/A"}
-    for key in ("codec_name", "width", "height", "pix_fmt", "field_order", "color_range",
-                "color_space", "color_transfer", "color_primaries", "chroma_location", "sample_aspect_ratio"):
-        expected = before.get(key)
-        if expected not in unspecified and expected != "0:1":
-            actual = after.get(key)
-            if str(actual) != str(expected):
-                raise ClipError(f"Video metadata changed: {key}: {expected!r} -> {actual!r}")
-            checked[key] = expected
-    rotation_before, rotation_after = _rotation(before), _rotation(after)
-    # Missing rotation and an explicit zero both describe an unrotated frame.
-    if abs(((rotation_before or 0) - (rotation_after or 0) + 180) % 360 - 180) > 0.01:
-        raise ClipError(f"Video rotation changed: {rotation_before} -> {rotation_after}")
-    checked["rotation"] = rotation_before
-    audio_before, audio_after = _first_stream(source, "audio"), _first_stream(output, "audio")
-    if bool(audio_before) != bool(audio_after):
-        raise ClipError("Audio presence changed during stream copy")
-    audio_fields = {}
-    if audio_before:
-        for key in ("codec_name", "sample_fmt", "sample_rate", "channels", "channel_layout", "bits_per_sample"):
-            expected = audio_before.get(key)
-            if expected not in unspecified:
-                actual = audio_after.get(key)
-                if str(actual) != str(expected):
-                    raise ClipError(f"Audio metadata changed: {key}: {expected!r} -> {actual!r}")
-                audio_fields[key] = expected
-    return {"video": checked, "audio": audio_fields if audio_before else None}
-
-
-def _tool_identity(tool: str) -> dict:
-    resolved = shutil.which(str(tool)) or str(tool)
-    path = Path(resolved).expanduser().resolve()
-    if not path.is_file():
-        raise ClipError(f"Existing media tool is required: {tool}")
-    return fingerprint(path)
-
-
-def _packets(path: Path, ffprobe: str, log_dir: Path, label: str,
-             lower_absolute: float, upper_absolute: float) -> list[dict]:
-    stdout, _, _ = run_command([
-        str(ffprobe), "-v", "error", "-select_streams", "v:0", "-read_intervals",
-        f"{lower_absolute:.9f}%{upper_absolute:.9f}", "-show_packets", "-show_data_hash", "sha256",
-        "-show_entries", "packet=pts_time,dts_time,duration_time,flags,data_hash", "-of", "json", str(path)
-    ], log_dir, label)
-    data = read_json(stdout)
-    if not isinstance(data, dict) or not isinstance(data.get("packets"), list):
-        raise ClipError(f"ffprobe returned invalid video packets: {stdout}")
-    return data["packets"]
-
-
-def _choose_keyframe(source: Path, source_info: dict, ffprobe: str, log_dir: Path,
-                     label: str, desired_start: float, core_start: float, safe_lower: float,
-                     settings: dict, tolerance: float) -> tuple[float, list[dict]]:
-    origin = _origin(source_info)
-    maximum = min(settings["keyframe_lookback_seconds"], settings["max_start_pre_roll_seconds"])
-    lookback = min(2.0, maximum)
-    while True:
-        lower = max(0.0, desired_start - lookback, core_start - settings["max_start_pre_roll_seconds"])
-        upper = min(_duration(source_info), core_start + tolerance)
-        packets = _packets(source, ffprobe, log_dir, label + ".source-packets", origin + lower, origin + upper)
-        candidates = []
-        for packet in packets:
-            if "K" not in packet.get("flags", "") or "pts_time" not in packet or not packet.get("data_hash"):
-                continue
-            pts = _number(packet["pts_time"], "keyframe PTS") - origin
-            dts = _number(packet.get("dts_time", packet["pts_time"]), "keyframe DTS") - origin
-            if (pts <= core_start + 1e-9 and pts >= lower - 1e-6 and
-                    pts >= core_start - settings["max_start_pre_roll_seconds"] - 1e-6 and
-                    (safe_lower <= 0 or min(pts, dts) >= safe_lower)):
-                candidates.append((pts, packet))
-        if candidates:
-            preceding = [p for p in candidates if p[0] <= desired_start]
-            # If an exclusion forces less head padding, a keyframe before the core
-            # remains safe even when it falls after the original padded start.
-            chosen = max(preceding, key=lambda p: p[0]) if preceding else min(candidates, key=lambda p: p[0])
-            return max(0.0, chosen[0]), packets
-        if lookback >= maximum:
-            raise ClipError(f"No safe preceding keyframe within configured lookback/pre-roll bounds for {label}; hold or revise the boundary")
-        lookback = min(maximum, lookback * 2)
-
-
-def _video_cutoff(source: Path, source_info: dict, ffprobe: str, log_dir: Path,
-                  label: str, seek: float, core_end: float, desired_end: float,
-                  tolerance: float) -> tuple[float, dict]:
-    """Stop the decode-order prefix before a frame presents beyond the target.
-
-    ffmpeg stream-copy -t limits decode timestamps, not presentation ends. A
-    reference frame can therefore carry later content past a nominal -t, while
-    simply reducing the shared -t also truncates otherwise valid AAC audio.
-    """
-    origin = _origin(source_info)
-    window = max(2.0, tolerance * 8)
-    packets = _packets(source, ffprobe, log_dir, label + ".source-tail",
-                       origin + max(seek, desired_end - window),
-                       origin + min(_duration(source_info) + tolerance, desired_end + window))
-    if not packets:
-        raise ClipError("No bounded source tail packet evidence for stream-copy cutoff")
-    cutoff, kept_end = None, None
-    for packet in packets:
-        pts = _number(packet.get("pts_time"), "source tail PTS") - origin
-        dts = _number(packet.get("dts_time", packet.get("pts_time")), "source tail DTS") - origin
-        length = _number(packet.get("duration_time"), "source video packet duration")
-        if length <= 0:
-            raise ClipError("Source tail packet duration must be positive")
-        if pts + length > desired_end + 1e-6:
-            cutoff = dts
-            break
-        kept_end = max(kept_end if kept_end is not None else pts, pts + length)
-    if kept_end is None or kept_end < core_end - tolerance:
-        raise ClipError("No safe decode-order tail prefix covers the reviewed core; revise/hold the boundary")
-    # No over-bound packet means the bounded probe reached the physical tail.
-    cutoff = desired_end if cutoff is None else min(desired_end, cutoff)
-    if cutoff <= seek:
-        raise ClipError("No positive safe stream-copy video interval")
-    return cutoff - seek, {"source_video_decode_cutoff": cutoff,
-                           "sampled_video_presentation_end": kept_end,
-                           "desired_source_end": desired_end,
-                           "source_tail_packets_sampled": len(packets)}
-
-
-def _av_packets(path: Path, ffprobe: str, log_dir: Path, label: str,
-                lower: float, upper: float) -> list[dict]:
-    stdout, _, _ = run_command([
-        str(ffprobe), "-v", "error", "-read_intervals", f"{lower:.9f}%{upper:.9f}",
-        "-show_packets", "-show_entries", "packet=stream_index,pts_time,dts_time,duration_time",
-        "-of", "json", str(path)
-    ], log_dir, label)
-    data = read_json(stdout)
-    if not isinstance(data, dict) or not isinstance(data.get("packets"), list):
-        raise ClipError(f"ffprobe returned invalid audio/video packet bounds: {stdout}")
-    return data["packets"]
-
-
-def _presentation_bounds(output: Path, info: dict, ffprobe: str, log_dir: Path,
-                         label: str, offset: float, tolerance: float) -> dict:
-    """Use real first/tail PTS, since container duration can understate B-frame ends."""
-    origin, duration = _origin(info), _duration(info)
-    window = max(2.0, tolerance * 8)
-    head = _av_packets(output, ffprobe, log_dir, label + ".av-head", origin,
-                       origin + min(duration, window))
-    tail = _av_packets(output, ffprobe, log_dir, label + ".av-tail",
-                       origin + max(0.0, duration - window), origin + duration + window)
-    bounds = []
-    for stream in info.get("streams", []):
-        if stream.get("codec_type") not in {"video", "audio"}:
-            continue
-        first = [p for p in head if p.get("stream_index") == stream.get("index")]
-        last = [p for p in tail if p.get("stream_index") == stream.get("index")]
-        if not first or not last:
-            raise ClipError("Missing bounded head/tail packet evidence for an output stream")
-        lower = min(_number(p.get("pts_time"), "output head PTS") for p in first)
-        upper = max(_number(p.get("pts_time"), "output tail PTS") +
-                    _number(p.get("duration_time"), "output packet duration") for p in last)
-        bounds.append({"stream_index": stream["index"], "codec_type": stream["codec_type"],
-                       "source_start": lower + offset, "source_end": upper + offset,
-                       "head_packets_sampled": len(first), "tail_packets_sampled": len(last)})
-    return {"source_start": min(b["source_start"] for b in bounds),
-            "source_end": max(b["source_end"] for b in bounds), "streams": bounds}
-
-
-def _check_receipt(receipt: dict, signature: str, output: Path) -> dict:
-    if (not isinstance(receipt, dict) or receipt.get("schema_version") != SCHEMA_VERSION or
-            receipt.get("completed") is not True or receipt.get("input_signature") != signature):
-        raise ClipError(f"Existing export receipt is incomplete or belongs to different inputs: {output}")
-    payload = {key: value for key, value in receipt.items() if key != "receipt_payload_sha256"}
-    if receipt.get("receipt_payload_sha256") != json_hash(payload):
-        raise ClipError(f"Existing export receipt failed its payload checksum: {output}")
-    if not output.is_file() or receipt.get("file") != str(output):
-        raise ClipError(f"Completed receipt output is missing/mismatched: {output}")
-    current = fingerprint(output)
-    if current != receipt.get("output_fingerprint"):
-        raise ClipError(f"Existing output no longer matches its completed receipt: {output}")
-    required = ("copy_source_start", "copy_source_end", "subtitle_offset", "output_duration", "size_bytes", "verification")
-    if any(key not in receipt for key in required):
-        raise ClipError(f"Completed receipt lacks required validation fields: {output}")
-    return receipt
-
-
-def export_clip(*, source: Path, source_info: dict, clip: dict, exclusions: list,
-                settings: dict, ffmpeg: str, ffprobe: str, target_dir: Path, log_dir: Path) -> dict:
-    """Export one reviewed ready/partial clip, or reuse only its verified receipt."""
-    source = Path(source).expanduser().resolve()
-    target_dir, log_dir = Path(target_dir).resolve(), Path(log_dir).resolve()
-    duration = _duration(source_info)
-    video = _first_stream(source_info, "video", True)
-    tolerance = max(0.002, _frame_seconds(video) * 2)
-    effective = _effective_settings(settings)
-    if clip.get("status") not in {"ready", "partial"}:
-        raise ClipError("Only ready or explicitly partial items may be exported")
-    for key in ("clip_id", "topic_id", "title"):
-        if not isinstance(clip.get(key), str) or not clip[key].strip():
-            raise ClipError(f"Clip requires nonempty {key}")
-    start, end = _number(clip.get("start"), "clip start"), _number(clip.get("end"), "clip end")
-    if start < 0 or start >= end or end > duration + 1e-6:
-        raise ClipError("Clip core must lie within original video-relative timeline")
-    exclusions = _normalize_exclusions(exclusions, duration)
-    desired_start, desired_end, safe_lower = _padding(start, end, duration, exclusions, effective, tolerance)
-    stem = safe_name(clip["clip_id"] + "_" + clip["title"])
-    if not stem or stem in {".", ".."}:
-        raise ClipError("Unsafe clip output name")
-    output = target_dir / (stem + ".mov")
-    receipt_path = target_dir / (stem + ".receipt.json")
-    if output.parent.resolve() != target_dir or receipt_path.parent.resolve() != target_dir:
-        raise ClipError("Output filename escapes target directory")
-    identity = {"implementation": IMPLEMENTATION, "source": fingerprint(source),
-                "source_info": source_info, "clip": clip, "exclusions": exclusions,
-                "settings": effective, "ffmpeg": _tool_identity(ffmpeg), "ffprobe": _tool_identity(ffprobe)}
-    signature = json_hash(identity)
-    if receipt_path.exists():
-        return _check_receipt(read_json(receipt_path), signature, output)
-    if output.exists():
-        raise ClipError(f"Existing MOV has no completed matching receipt; use a new run/output directory: {output}")
-    target_dir.mkdir(parents=True, exist_ok=True)
-    log_dir.mkdir(parents=True, exist_ok=True)
-    seek, source_packets = _choose_keyframe(source, source_info, ffprobe, log_dir, stem,
-                                           desired_start, start, safe_lower, effective, tolerance)
-    video_seconds, cutoff_evidence = _video_cutoff(source, source_info, ffprobe, log_dir,
-                                                  stem, seek, end, desired_end, tolerance)
-    # ffmpeg input -ss is relative to input start; ffprobe packet timestamps retain
-    # the container origin. Input durations separate video DTS from audio PTS cuts.
-    command = [str(ffmpeg), "-nostdin", "-hide_banner", "-loglevel", "warning", "-n",
-               "-ss", f"{seek:.9f}", "-t", f"{video_seconds:.9f}", "-i", str(source)]
-    if _first_stream(source_info, "audio"):
-        command += ["-ss", f"{seek:.9f}", "-t", f"{desired_end - seek:.9f}", "-i", str(source),
-                    "-map", "0:v:0", "-map", "1:a:0"]
+def _copy_bounds(source, info, start, end, ffprobe, logs, frame_seconds):
+    origin, duration = _video_origin(info), source_duration(info)
+    head = _packets(source, ffprobe, logs, 'source-head',
+                    origin + max(0, start - MAX_BOUNDARY_SECONDS), origin + min(duration, start + frame_seconds))
+    keys = [p for p in head if 'K' in p.get('flags', '') and
+            start - MAX_BOUNDARY_SECONDS - 1e-6 <= float(p['pts_time']) - origin <= start + 1e-7]
+    if not keys:
+        raise ClipError('No safe preceding keyframe within 30 seconds; choose export.mode=accurate')
+    first = max(keys, key=lambda p: float(p['pts_time']))
+    actual_start = max(0.0, float(first['pts_time']) - origin)
+    tail = _packets(source, ffprobe, logs, 'source-tail',
+                    origin + max(actual_start, end - 2), origin + min(duration + frame_seconds, end + MAX_BOUNDARY_SECONDS))
+    next_keys = [p for p in tail if 'K' in p.get('flags', '') and
+                 end - 1e-7 <= float(p['pts_time']) - origin <= end + MAX_BOUNDARY_SECONDS + 1e-7]
+    if next_keys:
+        last = min(next_keys, key=lambda p: float(p['pts_time']))
+        actual_end = min(duration, float(last['pts_time']) - origin)
+        cutoff = float(last['dts_time']) - origin
+    elif duration - end <= MAX_BOUNDARY_SECONDS + 1e-7:
+        actual_end = duration
+        cutoff = duration + frame_seconds * 4
     else:
-        command += ["-map", "0:v:0"]
-    command += ["-c", "copy", "-map_metadata", "0", "-avoid_negative_ts", "make_zero",
-                "-movflags", "+faststart", str(output)]
-    export_stdout, export_stderr, elapsed = run_command(command, log_dir, stem + ".export")
+        raise ClipError('No safe following keyframe within 30 seconds; choose export.mode=accurate')
+    if actual_end <= actual_start or cutoff <= actual_start:
+        raise ClipError('No positive stream-copy GOP interval; choose export.mode=accurate')
+    return actual_start, actual_end, cutoff - actual_start
+
+
+def _external_path(external):
+    if external is None:
+        return None
+    if not isinstance(external, dict) or not external.get('path'):
+        raise ClipError('external_audio requires an aligned WAV path')
+    path = Path(external['path']).expanduser().resolve(strict=True)
+    return path, external.get('duration')
+
+
+def _validated_external(external, ffprobe, logs):
+    if external is None:
+        return None
+    path, declared_duration = external
+    try:
+        info = probe_media(path, ffprobe, logs)
+    except ClipError as exc:
+        raise ClipError('External audio must be prepared aligned PCM WAV') from exc
+    audio = _stream_of_type(info, 'audio')
+    if audio is None or _stream_of_type(info, 'video') is not None:
+        raise ClipError('External audio must be prepared aligned PCM WAV')
+    format_name = str(info.get('format', {}).get('format_name', '')).split(',')
+    codec = str(audio.get('codec_name', ''))
+    pcm_codecs = {'pcm_u8', 'pcm_s16le', 'pcm_s24le', 'pcm_s32le',
+                  'pcm_s64le', 'pcm_f32le', 'pcm_f64le'}
+    if 'wav' not in format_name or codec not in pcm_codecs:
+        raise ClipError('External audio must be prepared aligned PCM WAV')
+    channels = audio.get('channels')
+    try:
+        channels = int(channels)
+        sample_rate = int(audio.get('sample_rate'))
+    except (TypeError, ValueError):
+        raise ClipError('External audio must be prepared aligned PCM WAV')
+    if channels not in {1, 2} or sample_rate <= 0:
+        raise ClipError('External audio must be prepared aligned PCM WAV')
+    duration = _stream_duration(audio)
+    if duration is None:
+        duration = _finite(info.get('format', {}).get('duration'), 'External audio duration')
+    if duration <= 0:
+        raise ClipError('External audio must be prepared aligned PCM WAV')
+    if declared_duration is not None:
+        try:
+            declared_duration = _finite(declared_duration, 'External audio duration')
+        except ClipError:
+            declared_duration = None
+        if declared_duration is not None and abs(declared_duration - duration) > 0.1:
+            raise ClipError('External audio duration does not match its media stream')
+    return path, duration
+
+
+def _copy_metadata(before, after):
+    # Copying bitstreams cannot change these facts. Keep the small metadata
+    # check because missing HLG tags or a changed pixel format is material.
+    a, b = _source_video(before), _source_video(after)
+    for field in ('codec_name', 'width', 'height', 'pix_fmt', 'color_space',
+                  'color_transfer', 'color_primaries', 'color_range'):
+        if a.get(field) not in (None, '', 'unknown', 'unspecified', 'N/A') and str(a[field]) != str(b.get(field)):
+            raise ClipError(f'Stream-copy metadata changed: {field}: {a[field]} -> {b.get(field)}')
+    def rotation(s):
+        for item in s.get('side_data_list', []):
+            if 'rotation' in item:
+                return float(item['rotation']) % 360
+        return float(s.get('tags', {}).get('rotate', 0)) % 360
+    if abs((rotation(a) - rotation(b) + 180) % 360 - 180) > .01:
+        raise ClipError('Stream-copy rotation changed')
+
+
+def _timing(info, source_info, actual_start, actual_end, external, tolerance, mode):
+    video = _source_video(info)
+    audio = _stream_of_type(info, 'audio')
+    has_audio = external or _stream_of_type(source_info, 'audio') is not None
+    if has_audio != (audio is not None):
+        raise ClipError('Exported MOV audio-track presence differs from expected')
+    length = source_duration(info)
+    if abs(length - (actual_end - actual_start)) > tolerance:
+        raise ClipError(f'Exported video duration {length:.6f}s differs from actual source span {actual_end-actual_start:.6f}s')
+    video_start = _stream_start(video)
+    audio_start = _stream_start(audio, video_start) if audio else None
+    if abs(video_start) > max(tolerance, .25):
+        raise ClipError(f'Exported video start {video_start:.6f}s is unexpectedly delayed')
+    offset = audio_start - video_start if audio_start is not None else None
+    if audio is not None:
+        source_audio = _stream_of_type(source_info, 'audio')
+        expected_offset = 0.0 if external else max(0.0, _stream_start(source_audio, _video_origin(source_info)) - (_video_origin(source_info) + actual_start))
+        if abs(offset - expected_offset) > tolerance:
+            raise ClipError(f'Exported A/V offset {offset:.6f}s differs from expected {expected_offset:.6f}s')
+    if mode == 'copy':
+        _copy_metadata(source_info, info)
+    return {'duration': length, 'video_start_time': video_start,
+            'audio_start_time': audio_start, 'audio_video_offset': offset}
+
+
+def _cached(cache, signature, output):
+    if not isinstance(cache, dict) or cache.get('signature') != signature:
+        raise ClipError(f'Private media cache does not match this clip; use a new work_dir: {output}')
+    if cache.get('file') != str(output) or not output.is_file():
+        raise ClipError(f'Cached MOV missing or path changed: {output}')
+    if fingerprint(output) != cache.get('output_fingerprint'):
+        raise ClipError(f'Cached MOV fingerprint changed: {output}')
+    payload = {key: value for key, value in cache.items() if key != 'record_sha256'}
+    if cache.get('record_sha256') != json_hash(payload):
+        raise ClipError('Private media timing record changed')
+    result = dict(cache['result'])
+    result['reused'] = True
+    return result
+
+
+def export_clip(*, source, source_info, clip, ffmpeg, ffprobe, target_dir, work_dir,
+                export_settings=None, external_audio=None, source_fingerprint=None,
+                tool_fingerprints=None):
+    """Export one planned video-relative range. Copy mode expands to GOP edges.
+
+    External audio has already been aligned to video zero by audio.py. Each
+    output uses the same *actual* source span for video, audio and subtitles.
+    source_start/end remain requested plan values for controller compatibility.
+    """
+    source = Path(source).expanduser().resolve(strict=True)
+    target_dir, work_dir = Path(target_dir).expanduser().resolve(), Path(work_dir).expanduser().resolve()
+    if target_dir == work_dir or target_dir.is_relative_to(work_dir) or work_dir.is_relative_to(target_dir):
+        raise ClipError('target_dir and private work_dir must be separate, non-nested directories')
+    duration = source_duration(source_info)
+    rate = _frame_rate(_source_video(source_info))
+    tolerance = max(2.0 / rate, .10)
+    try:
+        start, end = _finite(clip['start'], 'Clip start'), _finite(clip['end'], 'Clip end')
+        raw_stem = clip['stem']
+    except (KeyError, TypeError) as exc:
+        raise ClipError('Clip requires start, end and stem') from exc
+    if not isinstance(raw_stem, str) or not raw_stem.strip():
+        raise ClipError('Clip stem must be nonempty text')
+    if not 0 <= start < end <= duration + 1e-9:
+        raise ClipError(f'Clip interval must be inside source-relative duration 0..{duration:.6f}s')
+    stem = safe_name(raw_stem)
+    settings = _settings(export_settings)
+    mode = settings['mode']
+    external = _external_path(external_audio)
+    tools = {'ffmpeg': tool_path(ffmpeg), 'ffprobe': tool_path(ffprobe)}
+    tool_ids = tool_fingerprints or {k: fingerprint(v) for k, v in tools.items()}
+    source_fp = source_fingerprint or fingerprint(source)
+    external_fp = (external_audio.get('fingerprint') or fingerprint(external[0])) if external else None
+    output = confined(target_dir, stem + '.mov').resolve()
+    logs, cache_path = confined(work_dir, 'logs'), confined(work_dir, stem + '.media.json')
+    identity = {'implementation_sha256': full_sha256(__file__), 'source_fingerprint': source_fp,
+                'source_info': source_info, 'clip': clip, 'settings': settings,
+                'external_audio_fingerprint': external_fp, 'tools': tool_ids}
+    signature = json_hash(identity)
+    if cache_path.exists():
+        return _cached(read_json(cache_path), signature, output)
+    if output.exists():
+        raise ClipError(f'Existing MOV has no matching private media cache; refusing to overwrite: {output}')
+    external = _validated_external(external, tools['ffprobe'], logs)
+    target_dir.mkdir(parents=True, exist_ok=True)
+    work_dir.mkdir(parents=True, exist_ok=True)
+    actual_start, actual_end = start, end
+    video_seconds = end - start
+    if mode == 'copy':
+        actual_start, actual_end, video_seconds = _copy_bounds(source, source_info, start, end, tools['ffprobe'], logs, 1/rate)
+    if external and external[1] < actual_end - .002:
+        raise ClipError(f'Aligned external audio does not cover actual video end {actual_end:.6f}s')
+    # -seek_timestamp makes source seeking independent of a nonzero container
+    # origin. Input -t on video uses DTS cutoff for B-frame GOP completion.
+    command = [tools['ffmpeg'], '-nostdin', '-hide_banner', '-loglevel', 'error', '-n']
+    command += ['-seek_timestamp', '1', '-ss', f'{_video_origin(source_info)+actual_start:.9f}']
+    if mode == 'accurate':
+        command += ['-accurate_seek']
+    command += ['-t', f'{video_seconds:.9f}', '-i', str(source)]
+    audio_input = None
+    if external:
+        command += ['-ss', f'{actual_start:.9f}', '-t', f'{actual_end-actual_start:.9f}', '-i', str(external[0])]
+        audio_input = 1
+    elif _stream_of_type(source_info, 'audio') is not None:
+        if mode == 'copy':
+            command += ['-seek_timestamp', '1', '-ss', f'{_video_origin(source_info)+actual_start:.9f}',
+                        '-t', f'{actual_end-actual_start:.9f}', '-i', str(source)]
+            audio_input = 1
+        else:
+            audio_input = 0
+    command += ['-map', '0:v:0']
+    if audio_input is not None:
+        command += ['-map', f'{audio_input}:a:0']
+    if mode == 'copy':
+        command += ['-c:v', 'copy']
+    else:
+        command += ['-c:v', VIDEO_ENCODER, '-preset', settings['preset'], '-crf', str(settings['crf']), '-fps_mode', 'passthrough']
+    if audio_input is not None:
+        command += ['-c:a', 'aac', '-b:a', AUDIO_BITRATE] if external or mode == 'accurate' else ['-c:a', 'copy']
+    command += ['-map_metadata', '0', '-map_metadata:s:v:0', '0:s:v:0',
+                '-avoid_negative_ts', 'make_zero', '-movflags', '+faststart', str(output)]
+    stdout, stderr, elapsed = run_command(command, logs, 'export-' + stem)
     if not output.is_file() or output.stat().st_size <= 0:
-        raise ClipError(f"ffmpeg produced no MOV: {output}")
-    output_info = probe_media(output, ffprobe, log_dir)
-    metadata = _validate_metadata(source_info, output_info)
-    output_duration = _duration(output_info)
-    output_origin = _origin(output_info)
-    head = _packets(output, ffprobe, log_dir, stem + ".output-head", output_origin,
-                    output_origin + min(output_duration, max(1.0, tolerance * 4)))
-    if not head or "K" not in head[0].get("flags", "") or not head[0].get("data_hash"):
-        raise ClipError(f"Output does not start with a hashed video keyframe: {output}")
-    first = head[0]
-    first_output_pts = _number(first.get("pts_time"), "output first video PTS")
-    matches = [p for p in source_packets if p.get("data_hash") == first["data_hash"] and "pts_time" in p]
-    if not matches:
-        raise ClipError(f"Output first keyframe did not match the bounded source packet sample: {output}")
-    origin = _origin(source_info)
-    match = min(matches, key=lambda p: abs(_number(p["pts_time"], "source first video PTS") - origin - seek))
-    first_source_pts = _number(match["pts_time"], "source first video PTS") - origin
-    if abs(first_source_pts - seek) > tolerance:
-        raise ClipError("Copied first keyframe differs from selected source keyframe")
-    offset = first_source_pts - first_output_pts
-    packet_bounds = _presentation_bounds(output, output_info, ffprobe, log_dir, stem, offset, tolerance)
-    actual_start, raw_end = packet_bounds["source_start"], packet_bounds["source_end"]
-    if actual_start < -tolerance or raw_end > duration + tolerance:
-        raise ClipError("Copied media interval exceeds source timeline beyond frame-sized tolerance")
-    actual_start, actual_end = max(0.0, actual_start), min(duration, raw_end)
-    if any(bounds["source_start"] > start + tolerance or bounds["source_end"] < end - tolerance
-           for bounds in packet_bounds["streams"]):
-        raise ClipError("An output stream does not cover the reviewed clip core")
-    if start - actual_start > effective["max_start_pre_roll_seconds"] + tolerance:
-        raise ClipError("Copied keyframe pre-roll exceeds configured maximum")
-    if abs(actual_end - desired_end) > tolerance:
-        raise ClipError(f"Output end differs from requested end by more than {tolerance:.6f}s")
-    if _intersects(actual_start, actual_end, exclusions):
-        raise ClipError("Actual copied interval intersects excluded content; MOV is untrusted and has no completed receipt")
-    checks = []
-    check_duration = min(effective["decode_seconds"], output_duration)
-    for label, position in (("head", 0.0), ("tail", max(0.0, output_duration - check_duration))):
-        decode_command = [str(ffmpeg), "-nostdin", "-hide_banner", "-v", "error"]
-        if position:
-            decode_command += ["-ss", f"{position:.9f}"]
-        decode_command += ["-i", str(output), "-t", f"{check_duration:.9f}", "-map", "0:v:0"]
-        if _first_stream(source_info, "audio"):
-            decode_command += ["-map", "0:a:0"]
-        decode_command += ["-f", "null", os.devnull]
-        stdout, stderr, seconds = run_command(decode_command, log_dir, stem + ".decode-" + label)
-        if Path(stderr).stat().st_size:
-            raise ClipError(f"Nonempty ffmpeg error log in {label} decode check: {stderr}")
-        checks.append({"part": label, "start": position, "duration": check_duration,
-                       "stderr": str(stderr), "elapsed_seconds": seconds, "passed": True})
-    # Recheck the sampled source identity before publishing a completed receipt.
-    if fingerprint(source) != identity["source"]:
-        raise ClipError("Source changed while exporting; completed receipt will not be written")
-    result = dict(clip, schema_version=SCHEMA_VERSION, completed=True, input_signature=signature,
-        file=str(output), receipt=str(receipt_path), copy_source_start=actual_start,
-        copy_source_end=actual_end, subtitle_offset=offset, output_duration=output_duration,
-        size_bytes=output.stat().st_size, output_fingerprint=fingerprint(output),
-        first_video_source_pts=first_source_pts, first_video_output_pts=first_output_pts,
-        first_video_packet_sha256=first["data_hash"], source_packet_match=True,
-        metadata_preservation=metadata, decode_checks=checks,
-        source_tail_cutoff=cutoff_evidence, packet_presentation_bounds=packet_bounds,
-        verification="metadata_per_stream_core_bounded_packet_bounds_first_keyframe_sha256_head_tail_decode",
-        verification_limits="Only first packet correspondence and bounded edge decoding; sampled file identity is not a full-content checksum or full listening.",
-        export_command=command, export_stdout=str(export_stdout), export_stderr=str(export_stderr),
-        export_elapsed_seconds=elapsed, source_fingerprint=identity["source"])
-    result["receipt_payload_sha256"] = json_hash(result)
-    write_json(receipt_path, result)
+        raise ClipError('FFmpeg did not create a nonempty MOV')
+    info = probe_media(output, tools['ffprobe'], logs)
+    timing = _timing(info, source_info, actual_start, actual_end, bool(external), tolerance, mode)
+    if mode == 'copy':
+        # A bounded presentation-tail sample confirms that container duration is
+        # not hiding a late B-frame. No payload hashes or full decode pass.
+        output_origin = timing['video_start_time']
+        tail = _packets(output, tools['ffprobe'], logs, 'output-tail',
+                        output_origin + max(0, timing['duration']-2), output_origin + timing['duration'] + .5)
+        if not tail:
+            raise ClipError('Stream-copy output has no readable tail packets')
+        observed_end = max(_packet_end(p, 1/rate) for p in tail) - output_origin
+        if abs(observed_end - (actual_end-actual_start)) > tolerance:
+            raise ClipError('Stream-copy presentation tail differs from the selected GOP range')
+        actual_end = actual_start + observed_end
+        if actual_start > start + 1/rate or actual_end < end - 1/rate:
+            raise ClipError('Stream-copy actual boundaries do not cover the requested interval')
+    if source_fingerprint is None and fingerprint(source) != source_fp:
+        raise ClipError('Source identity changed while exporting; no cache was written')
+    if external and external_audio.get('fingerprint') is None and fingerprint(external[0]) != external_fp:
+        raise ClipError('External aligned audio changed while exporting')
+    output_fp = fingerprint(output)
+    result = {'file': str(output), 'source_start': start, 'source_end': end,
+              'requested_start': start, 'requested_end': end,
+              'actual_source_start': actual_start, 'actual_source_end': actual_end,
+              'subtitle_start': actual_start, 'subtitle_end': actual_end,
+              'subtitle_output_offset': timing['video_start_time'],
+              'subtitle_offset': timing['video_start_time'], **timing,
+              'size_bytes': output.stat().st_size, 'mode': mode,
+              'reencoded': mode == 'accurate', 'audio_replaced': bool(external),
+              'precision_seconds': tolerance, 'output_fingerprint': output_fp,
+              'probe_facts': {'video': _source_video(info), 'audio': _stream_of_type(info, 'audio'), 'timing': timing},
+              'boundary_deviations': {'start_seconds': actual_start-start, 'end_seconds': actual_end-end},
+              'time_note': ('Video copied at GOP boundaries; actual range includes neighboring content.' if mode == 'copy' else 'Video re-encoded; edit points quantized to source frames.'),
+              'reused': False}
+    cache = {'schema_version': 2, 'signature': signature, 'identity': identity,
+             'file': str(output), 'output_fingerprint': output_fp, 'result': result,
+             'ffmpeg_stdout': str(stdout), 'ffmpeg_stderr': str(stderr), 'elapsed_seconds': elapsed}
+    cache['record_sha256'] = json_hash(cache)
+    write_json(cache_path, cache)
     return result

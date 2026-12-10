@@ -1,148 +1,136 @@
 {
+  "name": "live-topic-clipper",
+  "version": "2.1.0",
   "files": [
     {
-      "path": "CONTRACT.md",
-      "sha256": "5c6b332a914e1314d4b77440d36dea9fe42d778bcf7b09b9c844b68f20c086d8",
-      "size_bytes": 6881
+      "path": "CHANGELOG.md",
+      "size_bytes": 3750,
+      "sha256": "73bef2d0da01bb6498300c4022cec646f734a084f045e6b673f7f8684f76c391"
     },
     {
       "path": "examples/job.asr.json",
-      "sha256": "81c52b8756aa9f84bb0f2e2d1a9d4e2c480c51dbc2b3bd2a724251131e229e9b",
-      "size_bytes": 525
+      "size_bytes": 492,
+      "sha256": "205f2c790d9e805831fb547000b73aa0b4b5576c41bad1d4bff739aaec0fb9b2"
+    },
+    {
+      "path": "examples/job.external-audio.json",
+      "size_bytes": 457,
+      "sha256": "81cfa1fc516417203bea840e3e6ecc53e37def29787d6fc3d7b74b03a0480bb4"
     },
     {
       "path": "examples/job.import.json",
-      "sha256": "761bff2f2523ce95ed69671e74d16e3f1e81e70f37c9ecff284ffb7e268f5cc8",
-      "size_bytes": 485
+      "size_bytes": 257,
+      "sha256": "39cff223d1d4a696ee2e2f93bbeab6958455a79d79a9a46d46f2e3c4bf966db0"
     },
     {
-      "path": "examples/review.example.json",
-      "sha256": "8bc1ef73fc5e211351b06ce1f044a6caf9707402df06d732117002855e0699b7",
-      "size_bytes": 1044
+      "path": "examples/plan.example.json",
+      "size_bytes": 467,
+      "sha256": "f7c5e6790f3d97c7236d2db976c6f8f20ede766161b57f39c339291c3d9b7c99"
     },
     {
       "path": "examples/topics.csv",
-      "sha256": "b61bd7925e7b0504870c3d184d84f9f32da68a958e62905ef2398f3b4d487630",
-      "size_bytes": 387
+      "size_bytes": 289,
+      "sha256": "ea57649386cd943cf4bfb60e08ed9247e4765ceb81bc9a03a6c15f0e64e0d1b3"
     },
     {
       "path": "examples/transcript.srt",
-      "sha256": "8ce0a1f60c4c6742c8cbd3389233a847b138ce3442db48dfc03c290d89135573",
-      "size_bytes": 474
+      "size_bytes": 526,
+      "sha256": "3d43bf99c72701be9594da206fe0b8566e14f30314a8ea015da9da80cd5cb654"
     },
     {
       "path": "README.md",
-      "sha256": "1c793ae0bf908bdfd8f88f58306eb6edf69453e39c276b00c8214d9041be3f16",
-      "size_bytes": 9124
+      "size_bytes": 8014,
+      "sha256": "7450a9fa3fbedb4ba335899cc8720857655de11876634615f08e3d0f24253c03"
     },
     {
-      "path": "references/review-protocol.md",
-      "sha256": "60cb0b2c46452abb617503c4a64793128e6744660eda0b536892569b1c9466b8",
-      "size_bytes": 4010
+      "path": "references/extraction-format.md",
+      "size_bytes": 4260,
+      "sha256": "ea9319afeb43ced84eab84c2551bbd3a7d316a6f6bbe79732afa60eaec06cff7"
     },
     {
       "path": "references/validation-summary.json",
-      "sha256": "fbc6fc6111383af6f1a3c59734d685c933146612f41bed8a7435a589a140d083",
-      "size_bytes": 5184
+      "size_bytes": 3331,
+      "sha256": "da71eb1ffee80456925127e6fa640d6b93d4c52b2f16fea1f63c8a6153a3249c"
     },
     {
       "path": "schemas/job.schema.json",
-      "sha256": "646519f674ba10fdf22fbeb23860c08f875b915707c3e94a2a01d89214425239",
-      "size_bytes": 2233
+      "size_bytes": 2923,
+      "sha256": "73efc96d0496a8fb4df9ad60c25578001733882e81b4d3d38017863beb5bd07d"
     },
     {
-      "path": "schemas/review.schema.json",
-      "sha256": "5ae90566a784f71ace18a02b394514947561292cd453331217e07c286a5dd80d",
-      "size_bytes": 2095
+      "path": "schemas/plan.schema.json",
+      "size_bytes": 1229,
+      "sha256": "67fe11aa61dba39be5cafa2ca8b76a69fee8d5cba5dc371b3fb5e0be089cb4ca"
     },
     {
       "path": "scripts/asr.py",
-      "sha256": "c2c56d05e1e55946911e3f7d0e06db246c89fff6e59bb0cba8d11bab7011b214",
-      "size_bytes": 15525
+      "size_bytes": 15525,
+      "sha256": "c2c56d05e1e55946911e3f7d0e06db246c89fff6e59bb0cba8d11bab7011b214"
+    },
+    {
+      "path": "scripts/audio.py",
+      "size_bytes": 28514,
+      "sha256": "7405e5d4c807c9e524e7d907dea34065db115135ca58606a33990c47c5f08bf5"
     },
     {
       "path": "scripts/clipper.py",
-      "sha256": "f6085bd756605ac4563ea4f9404f3c65c3135f6a0ff7229357eeb93ce2c5305e",
-      "size_bytes": 33083
+      "size_bytes": 28609,
+      "sha256": "7ed9f4d3d93f994880605a4b8b7ba17ce5ae03a5e25ecc83062f1b48979b69b7"
     },
     {
       "path": "scripts/common.py",
-      "sha256": "f0c747eb69daa2f75c4a7d7e14fec4092f9ad859660fcf540556c1f08c860d5d",
-      "size_bytes": 7248
+      "size_bytes": 6658,
+      "sha256": "0508950e6bdd6a0c6f3a374258a7da96cd6fcd54dbb8736ca9ea644d71527d09"
     },
     {
       "path": "scripts/inputs.py",
-      "sha256": "7143ff604ed8010394e4e357d5292b73d4f9174ef18bcfe312b8ffbc698dfd9b",
-      "size_bytes": 13911
+      "size_bytes": 12630,
+      "sha256": "f4442e2593492c8c2f7a24723727ae3044f765583f08bb9a59d829b4d3ed4227"
     },
     {
       "path": "scripts/media.py",
-      "sha256": "fe08e2f1d04f5ad470d997196614f7df0c7bb4f151c97abfd1d0e97e1cfd371f",
-      "size_bytes": 24517
+      "size_bytes": 20364,
+      "sha256": "812e78129e91d68ed112cdd01a35ee9ef02042c9800ec8ec32f0139225af20b4"
     },
     {
       "path": "scripts/package_skill.py",
-      "sha256": "36bc5989254f5602f8e9399f8161040ef30f833db4beaaa030f31585845bc053",
-      "size_bytes": 3980
+      "size_bytes": 4316,
+      "sha256": "69954b7e14704fbc34b6cc34e1d2f778db8669da4334a1a990b94de2c613bf66"
     },
     {
-      "path": "scripts/review.py",
-      "sha256": "c6dfc621b6221d1f0e6966f5aa175e6c1904de4f58e0751a9969e798df2badae",
-      "size_bytes": 13554
+      "path": "scripts/planner.py",
+      "size_bytes": 6470,
+      "sha256": "648e5ed0097cb494ea297d39967ae4e0e861751906812fa43cfbca24e4ebab75"
     },
     {
       "path": "SKILL.md",
-      "sha256": "ed94a060d8f814ae7ad3279616eba8538b0644da6af29f701061311fa311186b",
-      "size_bytes": 4808
+      "size_bytes": 7244,
+      "sha256": "066fc21c7203fd888c4935ec68a1b31e234829ed189eb24563ed046b835867e6"
     },
     {
-      "path": "tests/integration_controller.py",
-      "sha256": "1efeb833e4ea6358865eac8fddd1fd320e049665251b0a2a2a4708bdc24d5335",
-      "size_bytes": 10882
+      "path": "tests/test_audio.py",
+      "size_bytes": 18365,
+      "sha256": "3fe3651b54eeef3eb3d2dab48110b5b84b5ac8b533a325998979ac3c59f82bb8"
     },
     {
-      "path": "tests/integration_media.py",
-      "sha256": "c8f4d06be1c7f7103d9e997e511311493dc145c6b57377869756b1101a098598",
-      "size_bytes": 17434
+      "path": "tests/test_controller.py",
+      "size_bytes": 11711,
+      "sha256": "bb51def236b6ec84d635e0284b56b631eb044243f2c692e82fca64f7df0ffa75"
     },
     {
-      "path": "tests/integration_xlsx.py",
-      "sha256": "0765a3f5541c3586c25208e27bd12de69dcd26246e7a09d744b0025259a601d2",
-      "size_bytes": 2441
+      "path": "tests/test_media.py",
+      "size_bytes": 13545,
+      "sha256": "eddfac2a1f7fb1688ad7bb6ee218888aad52d8227dd5815f74ee27d0deccc084"
     },
     {
-      "path": "tests/test_asr_unit.py",
-      "sha256": "596352ab0eba5f85e87c64f4969dbde59272dc7392dc3b6bd1e10dc81d7ab134",
-      "size_bytes": 4370
-    },
-    {
-      "path": "tests/test_common_unit.py",
-      "sha256": "ca01341110587f0e277f41bd9e5ff1db30e33edfaa4956bd604b7ae65ced0507",
-      "size_bytes": 3298
-    },
-    {
-      "path": "tests/test_controller_unit.py",
-      "sha256": "ebee924d37fe7bfcfbfdba6f27b83f457fa38c6f120d80e3225f0e3aba6b9851",
-      "size_bytes": 5764
-    },
-    {
-      "path": "tests/test_media_unit.py",
-      "sha256": "f1e4716108b0bff93a5297d96a3c539888f4083e2d7be5de2e443e95db59bd39",
-      "size_bytes": 7442
-    },
-    {
-      "path": "tests/test_review_unit.py",
-      "sha256": "fc5692da1f96d48beb4a47f80eaedb9b3ab71b7dc52e722f248c5f88ddf15f40",
-      "size_bytes": 28955
+      "path": "tests/test_planner_inputs.py",
+      "size_bytes": 8048,
+      "sha256": "18ad51eef421868bfb2db66cdfad2081661c8917b37df4b9cb2d9df453a77af8"
     },
     {
       "path": "VALIDATION.md",
-      "sha256": "d02cec033cb08f3414b9ab8ef2ce508a4b15e6d506a60292daf91840cfc3789f",
-      "size_bytes": 5247
+      "size_bytes": 6535,
+      "sha256": "c7134ac30170d40e95ca2b3c3aad33c236ec55bd81fb5e6b9de390a70a9d3749"
     }
-  ],
-  "name": "live-topic-clipper",
-  "schema_version": 1,
-  "scope": "skill source/docs/examples/tests only; no original footage, model, interpreter, validation artifacts, or user results",
-  "version": "1.0.0"
+  ]
 }

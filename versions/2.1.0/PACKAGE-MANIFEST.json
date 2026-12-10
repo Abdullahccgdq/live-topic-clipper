@@ -1,0 +1,136 @@
+{
+  "name": "live-topic-clipper",
+  "version": "2.1.0",
+  "files": [
+    {
+      "path": "CHANGELOG.md",
+      "size_bytes": 3750,
+      "sha256": "73bef2d0da01bb6498300c4022cec646f734a084f045e6b673f7f8684f76c391"
+    },
+    {
+      "path": "examples/job.asr.json",
+      "size_bytes": 492,
+      "sha256": "205f2c790d9e805831fb547000b73aa0b4b5576c41bad1d4bff739aaec0fb9b2"
+    },
+    {
+      "path": "examples/job.external-audio.json",
+      "size_bytes": 457,
+      "sha256": "81cfa1fc516417203bea840e3e6ecc53e37def29787d6fc3d7b74b03a0480bb4"
+    },
+    {
+      "path": "examples/job.import.json",
+      "size_bytes": 257,
+      "sha256": "39cff223d1d4a696ee2e2f93bbeab6958455a79d79a9a46d46f2e3c4bf966db0"
+    },
+    {
+      "path": "examples/plan.example.json",
+      "size_bytes": 467,
+      "sha256": "f7c5e6790f3d97c7236d2db976c6f8f20ede766161b57f39c339291c3d9b7c99"
+    },
+    {
+      "path": "examples/topics.csv",
+      "size_bytes": 289,
+      "sha256": "ea57649386cd943cf4bfb60e08ed9247e4765ceb81bc9a03a6c15f0e64e0d1b3"
+    },
+    {
+      "path": "examples/transcript.srt",
+      "size_bytes": 526,
+      "sha256": "3d43bf99c72701be9594da206fe0b8566e14f30314a8ea015da9da80cd5cb654"
+    },
+    {
+      "path": "README.md",
+      "size_bytes": 8014,
+      "sha256": "7450a9fa3fbedb4ba335899cc8720857655de11876634615f08e3d0f24253c03"
+    },
+    {
+      "path": "references/extraction-format.md",
+      "size_bytes": 4260,
+      "sha256": "ea9319afeb43ced84eab84c2551bbd3a7d316a6f6bbe79732afa60eaec06cff7"
+    },
+    {
+      "path": "references/validation-summary.json",
+      "size_bytes": 3331,
+      "sha256": "da71eb1ffee80456925127e6fa640d6b93d4c52b2f16fea1f63c8a6153a3249c"
+    },
+    {
+      "path": "schemas/job.schema.json",
+      "size_bytes": 2923,
+      "sha256": "73efc96d0496a8fb4df9ad60c25578001733882e81b4d3d38017863beb5bd07d"
+    },
+    {
+      "path": "schemas/plan.schema.json",
+      "size_bytes": 1229,
+      "sha256": "67fe11aa61dba39be5cafa2ca8b76a69fee8d5cba5dc371b3fb5e0be089cb4ca"
+    },
+    {
+      "path": "scripts/asr.py",
+      "size_bytes": 15525,
+      "sha256": "c2c56d05e1e55946911e3f7d0e06db246c89fff6e59bb0cba8d11bab7011b214"
+    },
+    {
+      "path": "scripts/audio.py",
+      "size_bytes": 28514,
+      "sha256": "7405e5d4c807c9e524e7d907dea34065db115135ca58606a33990c47c5f08bf5"
+    },
+    {
+      "path": "scripts/clipper.py",
+      "size_bytes": 28609,
+      "sha256": "7ed9f4d3d93f994880605a4b8b7ba17ce5ae03a5e25ecc83062f1b48979b69b7"
+    },
+    {
+      "path": "scripts/common.py",
+      "size_bytes": 6658,
+      "sha256": "0508950e6bdd6a0c6f3a374258a7da96cd6fcd54dbb8736ca9ea644d71527d09"
+    },
+    {
+      "path": "scripts/inputs.py",
+      "size_bytes": 12630,
+      "sha256": "f4442e2593492c8c2f7a24723727ae3044f765583f08bb9a59d829b4d3ed4227"
+    },
+    {
+      "path": "scripts/media.py",
+      "size_bytes": 20364,
+      "sha256": "812e78129e91d68ed112cdd01a35ee9ef02042c9800ec8ec32f0139225af20b4"
+    },
+    {
+      "path": "scripts/package_skill.py",
+      "size_bytes": 4316,
+      "sha256": "69954b7e14704fbc34b6cc34e1d2f778db8669da4334a1a990b94de2c613bf66"
+    },
+    {
+      "path": "scripts/planner.py",
+      "size_bytes": 6470,
+      "sha256": "648e5ed0097cb494ea297d39967ae4e0e861751906812fa43cfbca24e4ebab75"
+    },
+    {
+      "path": "SKILL.md",
+      "size_bytes": 7244,
+      "sha256": "066fc21c7203fd888c4935ec68a1b31e234829ed189eb24563ed046b835867e6"
+    },
+    {
+      "path": "tests/test_audio.py",
+      "size_bytes": 18365,
+      "sha256": "3fe3651b54eeef3eb3d2dab48110b5b84b5ac8b533a325998979ac3c59f82bb8"
+    },
+    {
+      "path": "tests/test_controller.py",
+      "size_bytes": 11711,
+      "sha256": "bb51def236b6ec84d635e0284b56b631eb044243f2c692e82fca64f7df0ffa75"
+    },
+    {
+      "path": "tests/test_media.py",
+      "size_bytes": 13545,
+      "sha256": "eddfac2a1f7fb1688ad7bb6ee218888aad52d8227dd5815f74ee27d0deccc084"
+    },
+    {
+      "path": "tests/test_planner_inputs.py",
+      "size_bytes": 8048,
+      "sha256": "18ad51eef421868bfb2db66cdfad2081661c8917b37df4b9cb2d9df453a77af8"
+    },
+    {
+      "path": "VALIDATION.md",
+      "size_bytes": 6535,
+      "sha256": "c7134ac30170d40e95ca2b3c3aad33c236ec55bd81fb5e6b9de390a70a9d3749"
+    }
+  ]
+}
