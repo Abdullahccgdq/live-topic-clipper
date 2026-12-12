@@ -12,7 +12,7 @@ import uuid
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 from common import ClipError, full_sha256, read_json, run_command, write_json, write_text
-from clipper import subtitle_text
+from clipper import description, display_time, subtitle_text
 
 DEFAULT_BIN = ROOT.parent.parent / 'motion-render-test' / 'ffmpeg' / 'ffmpeg-9.1-essentials_build' / 'bin'
 FFMPEG = os.environ.get('CLIPPER_FFMPEG') or shutil.which('ffmpeg') or str(DEFAULT_BIN / 'ffmpeg.exe')
@@ -38,6 +38,56 @@ class SubtitleTests(unittest.TestCase):
 
     def test_no_transcript_interval_has_an_empty_srt(self):
         self.assertEqual(subtitle_text({'segments': []}, 1, 2), '')
+
+
+class DescriptionTests(unittest.TestCase):
+    def fixture(self):
+        context = {'topics': [{'id': 'A', 'title': '外层话题'}, {'id': 'B', 'title': '内嵌话题'}],
+                   'job': {'video': 'fictional-source.mp4', 'export': {'mode': 'copy'}},
+                   'source_info': {'streams': [{'codec_type': 'video'}, {'codec_type': 'audio'}]}}
+        plan = {'clips': [
+            {'clip_id': 'C001', 'topic_id': 'A', 'stem': '001', 'start': 63.2, 'end': 123.7,
+             'match_start': 65.0, 'next_topic_start': 123.7},
+            {'clip_id': 'C002', 'topic_id': 'B', 'stem': '001', 'start': 80, 'end': 90,
+             'match_start': 81, 'next_topic_start': 90},
+            {'clip_id': 'C003', 'topic_id': 'A', 'stem': '002', 'start': 3601.2, 'end': 3663,
+             'match_start': 3603, 'next_topic_start': None}]}
+        completed = {'C001': {'actual_source_start': 60, 'actual_source_end': 125.4, 'duration': 65.6},
+                     'C003': {'actual_source_start': 3599.8, 'actual_source_end': 3665.1, 'duration': 65.3}}
+        return context, plan, completed
+
+    def test_display_rounds_seconds_and_carries_minutes_and_hours(self):
+        for value, expected in [(0, '0分0秒'), (9.4, '0分9秒'), (59.5, '1分0秒'),
+                                (3599.5, '1小时0分0秒'), (3723.4, '1小时2分3秒')]:
+            with self.subTest(seconds=value):
+                self.assertEqual(display_time(value), expected)
+
+    def test_concise_description_uses_actual_ranges_and_measured_duration(self):
+        context, plan, completed = self.fixture()
+        self.assertEqual(description(context, 'A', plan, completed),
+                         '话题：外层话题\n原片：fictional-source.mp4\n片段数：2\n音轨来源：原视频音轨\n\n'
+                         '片段 001\n原片起点：1分0秒\n原片终点：2分5秒\n片长：1分6秒\n\n'
+                         '片段 002\n原片起点：1小时0分0秒\n原片终点：1小时1分5秒\n片长：1分5秒\n\n')
+
+    def test_audio_source_distinguishes_original_external_and_silent(self):
+        for streams, external, expected in [
+                ([{'codec_type': 'audio'}], False, '原视频音轨'),
+                ([{'codec_type': 'video'}], False, '无音轨'),
+                ([{'codec_type': 'audio'}], True, '外部录音（full-recording.wav）'),
+                ([{'codec_type': 'video'}], True, '外部录音（full-recording.wav）')]:
+            with self.subTest(streams=streams, external=external):
+                context, plan, completed = self.fixture()
+                context['source_info']['streams'] = streams
+                if external:
+                    context['job']['external_audio'] = {'path': 'full-recording.wav'}
+                self.assertEqual(description(context, 'A', plan, completed).splitlines()[3],
+                                 '音轨来源：' + expected)
+
+    def test_missing_measured_range_does_not_fall_back_to_plan(self):
+        context, plan, completed = self.fixture()
+        del completed['C001']['actual_source_start']
+        with self.assertRaises(KeyError):
+            description(context, 'A', plan, completed)
 
 
 @unittest.skipUnless(Path(FFMPEG).is_file() and Path(FFPROBE).is_file(), 'Provide existing FFMPEG/FFPROBE paths')
@@ -120,13 +170,16 @@ class ControllerIntegrationTests(unittest.TestCase):
                                  'B_内嵌话题/说明.txt', 'B_内嵌话题/001.mov', 'B_内嵌话题/001.srt'})
         a = (delivery / 'A_外层话题/说明.txt').read_text(encoding='utf-8')
         b = (delivery / 'B_内嵌话题/说明.txt').read_text(encoding='utf-8')
-        self.assertIn('共找到 2 段', a)
-        self.assertIn('00:00:01.000', a)
-        self.assertIn('00:00:26.000', a)
-        self.assertIn('00:00:30.000', a)
-        self.assertIn('00:00:36.000', a)
-        self.assertIn('包含该话题片段', a)
-        self.assertIn('本段包含在', b)
+        self.assertEqual(a.splitlines()[:4], ['话题：外层话题', '原片：fictional-source.mp4',
+                                             '片段数：2', '音轨来源：原视频音轨'])
+        self.assertEqual(b.splitlines()[:4], ['话题：内嵌话题', '原片：fictional-source.mp4',
+                                             '片段数：1', '音轨来源：原视频音轨'])
+        self.assertEqual([line for line in a.splitlines() if line.startswith('片段 ')],
+                         ['片段 001', '片段 002'])
+        for text in (a, b):
+            for removed in ('匹配点', '选定', '包含该话题片段', '本段包含在', '降噪', '听校'):
+                self.assertNotIn(removed, text)
+            self.assertNotRegex(text, r'\d+:\d+:\d+|\d+\.\d+秒')
         self.assertIn('A 中嵌入的 B', (delivery / 'A_外层话题/001.srt').read_text(encoding='utf-8'))
         self.assertIn('A 中嵌入的 B', (delivery / 'B_内嵌话题/001.srt').read_text(encoding='utf-8'))
         # Copy mode can include lead-in before the first spoken segment. Check

@@ -11,7 +11,7 @@ import wave
 from common import (ClipError, clock, confined, fingerprint, full_sha256, json_hash,
                     probe_media, read_json, run_command, tool_path, write_json, write_text)
 from inputs import load_topics, load_transcript
-from planner import VERSION, context_at, keys, make_plan, number, relationships
+from planner import VERSION, context_at, keys, make_plan, number
 from media import export_clip, source_duration
 from audio import prepare_external_audio
 
@@ -296,35 +296,35 @@ def clip_subtitles(transcript, clip, result):
                          result.get('subtitle_output_offset', result.get('video_start_time', 0.0)))
 
 
-def description(context, topic_id, plan, completed=None):
+def display_time(seconds):
+    """Round only the user-facing display; media timing retains its precision."""
+    total = int(max(0.0, number(seconds, 'Display time')) + 0.5)
+    hours, remainder = divmod(total, 3600)
+    minutes, seconds = divmod(remainder, 60)
+    if hours:
+        return f'{hours}小时{minutes}分{seconds}秒'
+    return f'{minutes}分{seconds}秒'
+
+
+def description(context, topic_id, plan, completed):
     topic = next(t for t in context['topics'] if t['id'] == topic_id)
     clips = [c for c in plan['clips'] if c['topic_id'] == topic_id]
-    mode = context['job']['export']['mode']
-    lines = [f'对应话题：{topic["id"]} {topic["title"]}',
-             f'原素材：{Path(context["job"]["video"]).name}',
-             f'共找到 {len(clips)} 段；每段独立保存，未拼接。',
-             '时间均从原视频开头00:00:00起算；选定结束时间不包含在当前话题内。',
-             ('画面采用原流复制，实际范围可能随关键帧前后扩展。' if mode == 'copy' else '画面采用精确重编码，切点受原视频帧粒度限制。'),
-             '字幕来自导入转写或离线识别，未额外逐句听校；缺少词时间时跨切点字幕保留原句文本。']
     if 'external_audio' in context['job']:
-        lines += [f'替换声音来自外部录音：{Path(context["job"]["external_audio"]["path"]).name}',
-                  '采用主播优先的轻度降噪、80/20原声支路混合、固定增益和峰值保护；原视频声音未混入成品。',
-                  '音色及干涩感未实际试听验证；自动同步是多点波形测量，手动同步按所填映射执行。']
-    lines.append('')
+        audio_source = f'外部录音（{Path(context["job"]["external_audio"]["path"]).name}）'
+    elif any(s.get('codec_type') == 'audio' for s in context['source_info']['streams']):
+        audio_source = '原视频音轨'
+    else:
+        audio_source = '无音轨'
+    lines = [f'话题：{topic["title"]}',
+             f'原片：{Path(context["job"]["video"]).name}',
+             f'片段数：{len(clips)}',
+             f'音轨来源：{audio_source}', '']
     for clip in clips:
-        lines += [f'片段 {clip["stem"]}：{clip["stem"]}.mov / {clip["stem"]}.srt',
-                  f'话题匹配点：{clock(clip["match_start"])}',
-                  f'原素材选定起始时间：{clock(clip["start"])}（{clip["start"]:.3f}秒）',
-                  f'原素材选定结束时间：{clock(clip["end"])}（{clip["end"]:.3f}秒）',
-                  f'结束位置：{("原素材末尾" if clip["next_topic_start"] is None else "下一独立话题/回到外层话题的起点")}']
-        if completed and clip['clip_id'] in completed:
-            result = completed[clip['clip_id']]
-            start, end = result.get('actual_source_start', clip['start']), result.get('actual_source_end', clip['end'])
-            lines += [f'实际画面对应原素材：{clock(start)} -- {clock(end)}',
-                      f'输出视频实测时长：{result["duration"]:.6f}秒；声音替换：{"是" if result.get("audio_replaced") else "否"}']
-        for relation in relationships(clip, plan['clips']):
-            lines.append(f'与 {relation["topic_id"]} {relation["topic_title"]} 的片段{relation["stem"]}（原素材{clock(relation["start"])}--{clock(relation["end"])}）关系：{relation["description"]}。')
-        lines.append('')
+        result = completed[clip['clip_id']]
+        lines += [f'片段 {clip["stem"]}',
+                  f'原片起点：{display_time(result["actual_source_start"])}',
+                  f'原片终点：{display_time(result["actual_source_end"])}',
+                  f'片长：{display_time(result["duration"])}', '']
     return '\n'.join(lines) + '\n'
 
 

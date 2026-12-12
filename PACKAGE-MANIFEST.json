@@ -4,8 +4,8 @@
   "files": [
     {
       "path": "CHANGELOG.md",
-      "size_bytes": 3750,
-      "sha256": "73bef2d0da01bb6498300c4022cec646f734a084f045e6b673f7f8684f76c391"
+      "size_bytes": 4556,
+      "sha256": "f6ffba9121c44a65c27fc30c4a3cf97336d486715db2ad8d220796a70a22ce09"
     },
     {
       "path": "examples/job.asr.json",
@@ -39,18 +39,18 @@
     },
     {
       "path": "README.md",
-      "size_bytes": 8014,
-      "sha256": "7450a9fa3fbedb4ba335899cc8720857655de11876634615f08e3d0f24253c03"
+      "size_bytes": 9500,
+      "sha256": "43d04e2ffbbc2809af6e1850ba92d7f5b74de9fe7ed7685d16b959849adf024f"
     },
     {
       "path": "references/extraction-format.md",
-      "size_bytes": 4260,
-      "sha256": "ea9319afeb43ced84eab84c2551bbd3a7d316a6f6bbe79732afa60eaec06cff7"
+      "size_bytes": 4786,
+      "sha256": "1c5a8a31eb73394c233005545ecd8795b34fbb4a0ff4753c8fab59e693d336ba"
     },
     {
       "path": "references/validation-summary.json",
-      "size_bytes": 3331,
-      "sha256": "da71eb1ffee80456925127e6fa640d6b93d4c52b2f16fea1f63c8a6153a3249c"
+      "size_bytes": 3588,
+      "sha256": "bb846aee45d3cbf7e32443e9573df1f756e1bc63ed97a3371fcee968a8664b56"
     },
     {
       "path": "schemas/job.schema.json",
@@ -74,8 +74,8 @@
     },
     {
       "path": "scripts/clipper.py",
-      "size_bytes": 28609,
-      "sha256": "7ed9f4d3d93f994880605a4b8b7ba17ce5ae03a5e25ecc83062f1b48979b69b7"
+      "size_bytes": 27397,
+      "sha256": "5574778dd94c7b0ff7427f683f2a93a7edba7017af6348f740e82863f478a6be"
     },
     {
       "path": "scripts/common.py",
@@ -104,18 +104,18 @@
     },
     {
       "path": "SKILL.md",
-      "size_bytes": 7244,
-      "sha256": "066fc21c7203fd888c4935ec68a1b31e234829ed189eb24563ed046b835867e6"
+      "size_bytes": 8714,
+      "sha256": "d3f3d3b24be4846bc41218ac1acbfe6b0fa17d08194ee6f398d7c0886319aac2"
     },
     {
       "path": "tests/test_audio.py",
-      "size_bytes": 18365,
-      "sha256": "3fe3651b54eeef3eb3d2dab48110b5b84b5ac8b533a325998979ac3c59f82bb8"
+      "size_bytes": 18370,
+      "sha256": "e950b1b08036d67414d6e1f231fb4d18ec80611b0b322ffd3615a1d59ef34497"
     },
     {
       "path": "tests/test_controller.py",
-      "size_bytes": 11711,
-      "sha256": "bb51def236b6ec84d635e0284b56b631eb044243f2c692e82fca64f7df0ffa75"
+      "size_bytes": 15440,
+      "sha256": "416619956d3aa87ff4b769ff54d7cbf099ed643ac1e7388ef71c6b15931a5e19"
     },
     {
       "path": "tests/test_media.py",
@@ -129,8 +129,8 @@
     },
     {
       "path": "VALIDATION.md",
-      "size_bytes": 6535,
-      "sha256": "c7134ac30170d40e95ca2b3c3aad33c236ec55bd81fb5e6b9de390a70a9d3749"
+      "size_bytes": 5526,
+      "sha256": "93a93f2996d058362e7c7b5e42ec7ff552b9cf718a9021eb27b54fbe78159586"
     }
   ]
 }

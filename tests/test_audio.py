@@ -185,7 +185,7 @@ class AutomaticSyncAlgorithmTests(unittest.TestCase):
 class ExternalAudioTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.root = ROOT / '.validation' / ('audio-' + uuid.uuid4().hex)
+        cls.root = ROOT / '.validation' / ('audio-' + uuid.uuid4().hex[:12])
         cls.root.mkdir(parents=True, exist_ok=False)
         print('Retained audio test artifacts: ' + str(cls.root), flush=True)
 

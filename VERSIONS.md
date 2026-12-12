@@ -1,21 +1,24 @@
 # 版本与下载
 
-当前默认源码与推荐版本为 **2.1.0**。仓库根目录的技能入口、脚本、样例及测试来自已验收的 2.1.0 分发包。
+当前仓库根目录为 **2.1.0 实现的 2026-12-12 审阅修正版**。按维护者明确确认，这份源码及新 ZIP 替换 **v2.0.0 发布入口**；标签名称不等于包内实现版本，包内 `--version` 仍返回 2.1.0。
 
-- [最新 2.1.0 发布](https://github.com/Abdullahccgdq/live-topic-clipper/releases/tag/v2.1.0)
-- [下载 2.1.0 技能 ZIP](https://github.com/Abdullahccgdq/live-topic-clipper/releases/download/v2.1.0/live-topic-clipper-2.1.0.zip)
-- [2.1.0 固定版本源码](versions/2.1.0/README.md)
-- [2.0.0 历史源码](versions/2.0.0/README.md) · [历史发布](https://github.com/Abdullahccgdq/live-topic-clipper/releases/tag/v2.0.0)
-- [1.0.0 原入口归档](versions/1.0.0/README.md) · [历史发布](https://github.com/Abdullahccgdq/live-topic-clipper/releases/tag/v1.0.0)
+- [当前修正版发布（v2.0.0 入口）](https://github.com/Abdullahccgdq/live-topic-clipper/releases/tag/v2.0.0)
+- [下载当前修正版 ZIP](https://github.com/Abdullahccgdq/live-topic-clipper/releases/download/v2.0.0/live-topic-clipper-2.0.0.zip)
+- [当前修正版固定标签源码](https://github.com/Abdullahccgdq/live-topic-clipper/tree/v2.0.0)
+- [原始 2.1.0 源码归档](versions/2.1.0/README.md) · [原始 2.1.0 发布](https://github.com/Abdullahccgdq/live-topic-clipper/releases/tag/v2.1.0)
+- [原始 2.0.0 源码归档](versions/2.0.0/README.md) · [原始提交](https://github.com/Abdullahccgdq/live-topic-clipper/tree/398f035b006a8f6360a3db30b4ce4838dfd7167e)
+- [1.0.0 源码归档](versions/1.0.0/README.md) · [1.0.0 发布](https://github.com/Abdullahccgdq/live-topic-clipper/releases/tag/v1.0.0)
 
-2.1.0 增加默认视频原流复制、可选精确重编码，以及完整外录的一次性同步、轻度优化和逐段替换音轨。使用方式见 [README](README.md)，差异见 [CHANGELOG](CHANGELOG.md)。升级应使用新的输出目录；旧 run、plan 和缓存不自动迁移。
+本次修正强化全时间线查找、重复出现和真实话题边界要求，并将话题说明简化为实际起止、实测片长和音轨来源。默认 copy、可选 accurate 和完整外录同步/优化继续使用 2.1.0 实现。使用方式见 [README](README.md)，变更见 [CHANGELOG](CHANGELOG.md)。
 
-验收：Windows / Python 3.12.14 下 48 项全部通过，0 失败、0 错误、0 跳过。Python 3.11.9 无 NumPy 环境为 40 项通过、8 项跳过。详见 [验收记录](VALIDATION.md) 与 [源码绑定摘要](references/validation-summary.json)。这些文件中的“本轮仅本地打包、未发布”描述的是打包前的本地验收阶段；远端发布状态以 GitHub Release 为准。未实测真实长直播检索、ASR 模型识别或主观听感。
+当前源码在 Windows / Python 3.12.14 下 **52 项全部通过，0 失败、0 错误、0 跳过**。历史 Python 3.11 的 48 项兼容结果属于修改前源码，当前修正版未在该解释器复验。完整记录见 [验收记录](VALIDATION.md) 和 [源码绑定摘要](references/validation-summary.json)。真实长素材语义找全、ASR 识别、主观听感及其他系统/宿主未实测。
 
-已验收 ZIP：80,986 字节，27 个文件。SHA-256：
+当前修正版 ZIP：83,020 字节，27 个条目。SHA-256：
 
 ```text
-9cc430048abc1e54ce95a88d0e625a0f7491a8be98b2ed0403c45b1d50da87f9
+3a073f5d58966bd2d6fc0a3e281e89320e10cb8c41540fa0823568b4e8fd4dfe
 ```
 
-历史标签、Release 和旧分发包保留，可按固定版本回退。本仓库更新不执行安装，不包含原片、模型、Python 或 FFmpeg。
+本次授权替换 v2.0.0 标签、Release 及下载内容；原始 2.0.0 源码仍可从归档和原提交访问，原本地 ZIP 及记录保留。v1.0.0、v2.1.0 标签/Release/下载包和全部历史提交不变。
+
+使用新的输出目录，旧 run、plan 和缓存不自动迁移。仓库发布不执行安装，不含原片、模型、Python 或 FFmpeg。
