@@ -1,11 +1,11 @@
 {
   "name": "live-topic-clipper",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "files": [
     {
       "path": "CHANGELOG.md",
-      "size_bytes": 4556,
-      "sha256": "f6ffba9121c44a65c27fc30c4a3cf97336d486715db2ad8d220796a70a22ce09"
+      "size_bytes": 4496,
+      "sha256": "15e34680e3f42b53a2b6fc358982dc5db845c564946928d1de8c6899a25ff58e"
     },
     {
       "path": "examples/job.asr.json",
@@ -39,23 +39,23 @@
     },
     {
       "path": "README.md",
-      "size_bytes": 9500,
-      "sha256": "43d04e2ffbbc2809af6e1850ba92d7f5b74de9fe7ed7685d16b959849adf024f"
+      "size_bytes": 9412,
+      "sha256": "d8df8777f56309d91dcfb7147732b0ad623af5041f849b9ffa4c03751844a420"
     },
     {
       "path": "references/extraction-format.md",
       "size_bytes": 4786,
-      "sha256": "1c5a8a31eb73394c233005545ecd8795b34fbb4a0ff4753c8fab59e693d336ba"
+      "sha256": "4995cf559ab5f5cc0ae1744828bf1985b4bbcfd4991a84ddedef4e90bcb41148"
     },
     {
       "path": "references/validation-summary.json",
-      "size_bytes": 3588,
-      "sha256": "bb846aee45d3cbf7e32443e9573df1f756e1bc63ed97a3371fcee968a8664b56"
+      "size_bytes": 3623,
+      "sha256": "41e673cd6d19b3b3aa664147a9bec83b9f6847da0f2ded3bd302a371929b720b"
     },
     {
       "path": "schemas/job.schema.json",
-      "size_bytes": 2923,
-      "sha256": "73efc96d0496a8fb4df9ad60c25578001733882e81b4d3d38017863beb5bd07d"
+      "size_bytes": 2925,
+      "sha256": "7c0535cb6310cd34dfc6b5e7044ab7a9d0b8a8d7665a2e537fa23470388dde03"
     },
     {
       "path": "schemas/plan.schema.json",
@@ -70,7 +70,7 @@
     {
       "path": "scripts/audio.py",
       "size_bytes": 28514,
-      "sha256": "7405e5d4c807c9e524e7d907dea34065db115135ca58606a33990c47c5f08bf5"
+      "sha256": "fd75fbf30271a9986967d1a811bd4610a52a5075b2f77b63d2860b34d4cd4657"
     },
     {
       "path": "scripts/clipper.py",
@@ -100,12 +100,12 @@
     {
       "path": "scripts/planner.py",
       "size_bytes": 6470,
-      "sha256": "648e5ed0097cb494ea297d39967ae4e0e861751906812fa43cfbca24e4ebab75"
+      "sha256": "baadae9d8fed70b4b234d26e776d9a63b3b63cb713063c62c641426b670d5955"
     },
     {
       "path": "SKILL.md",
       "size_bytes": 8714,
-      "sha256": "d3f3d3b24be4846bc41218ac1acbfe6b0fa17d08194ee6f398d7c0886319aac2"
+      "sha256": "e680b77829c08b1120f75791f8d0b8fb9d18a69588643b57015c50dd613c9b73"
     },
     {
       "path": "tests/test_audio.py",
@@ -129,8 +129,8 @@
     },
     {
       "path": "VALIDATION.md",
-      "size_bytes": 5526,
-      "sha256": "93a93f2996d058362e7c7b5e42ec7ff552b9cf718a9021eb27b54fbe78159586"
+      "size_bytes": 3878,
+      "sha256": "de51476dc47e6f220a128af3085cfd501b404a41abf94dfdb155ff7b9ae58684"
     }
   ]
 }

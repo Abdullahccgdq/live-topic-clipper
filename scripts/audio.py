@@ -22,7 +22,7 @@ PROXY_RATE = 4000
 MAX_DRIFT_PPM = 2000.0
 MAX_RESIDUAL_SECONDS = 0.040
 EDGE_ALLOWANCE_SECONDS = 0.100
-IMPLEMENTATION = 'external-audio-2.1.0-v1'
+IMPLEMENTATION = 'external-audio-2.1.1-v1'
 
 
 def _number(value, label):

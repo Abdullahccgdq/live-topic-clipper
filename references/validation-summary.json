@@ -1,24 +1,24 @@
 {
   "schema_version": 1,
-  "version": "2.1.0",
-  "completed_at": "2026-12-12T09:24:41.1319013+08:00",
+  "version": "2.1.1",
+  "completed_at": "2026-12-12T11:27:23.459513+08:00",
   "passed": true,
   "tests_run": 52,
   "failures": 0,
   "errors": 0,
   "skipped": [],
-  "elapsed_seconds": 32.793,
+  "elapsed_seconds": 22.203,
   "platform": "Windows",
   "python_version": "3.12.14",
   "numpy_version": "2.3.5",
   "openpyxl_version": "3.1.5",
   "source_unchanged_during_tests": true,
   "same_source_in_both_environments": false,
-  "local_acceptance_report": ".validation/review-20261212-092441/report.json",
+  "local_acceptance_report": ".validation/acceptance-2.1.1-20261212/report.json",
   "compatibility": {
     "historical_result": true,
     "current_source_retested": false,
-    "source_scope": "2026-12-10 pre-review source (48 discovered tests); not the current 52-test revision",
+    "source_scope": "Historical 2026-12-10 2.1.0 source (48 discovered tests); not current 2.1.1",
     "python_version": "3.11.9",
     "numpy_available": false,
     "openpyxl_version": "3.1.5",
@@ -33,7 +33,17 @@
     "local_acceptance_report": ".validation/finish-210-20261210-144259/python311/report.json"
   },
   "scope": "Synthetic copy/accurate media, B-frame/HLG metadata, external-audio synchronization and replacement, Extensible PCM24/RF64, 600-second in-memory positive/negative clock drift, subtitles, resume, extraction rules, delivery completeness, CSV/XLSX/SRT and ASR chunk timeline logic.",
-  "long_drift_cases": {"duration_seconds": 600, "offset_seconds": 0.14, "max_offset_seconds": 0.15, "drift_ppm": [1200, -1300], "proxy_io_mocked": true, "signal_matching_and_fit_real": true},
+  "long_drift_cases": {
+    "duration_seconds": 600,
+    "offset_seconds": 0.14,
+    "max_offset_seconds": 0.15,
+    "drift_ppm": [
+      1200,
+      -1300
+    ],
+    "proxy_io_mocked": true,
+    "signal_matching_and_fit_real": true
+  },
   "first_attempt_failure_preserved": ".validation/finish-210-20261210-140030/python312/report.json",
   "not_tested": [
     "real-source semantic topic retrieval and subtitle accuracy",
@@ -43,19 +53,19 @@
     "all parameter combinations at the supported drift limits",
     "full-frame video content verification or full-file production fingerprints",
     "Python 3.10 execution",
-    "current 52-test revision on Python 3.11 (48-test compatibility record is historical)",
     "installation or execution in other hosts",
-    "other operating systems"
+    "other operating systems",
+    "current 2.1.1 source on Python 3.11 (48-test compatibility result is historical)"
   ],
   "tested_files_sha256": {
     "scripts/asr.py": "c2c56d05e1e55946911e3f7d0e06db246c89fff6e59bb0cba8d11bab7011b214",
-    "scripts/audio.py": "7405e5d4c807c9e524e7d907dea34065db115135ca58606a33990c47c5f08bf5",
+    "scripts/audio.py": "fd75fbf30271a9986967d1a811bd4610a52a5075b2f77b63d2860b34d4cd4657",
     "scripts/clipper.py": "5574778dd94c7b0ff7427f683f2a93a7edba7017af6348f740e82863f478a6be",
     "scripts/common.py": "0508950e6bdd6a0c6f3a374258a7da96cd6fcd54dbb8736ca9ea644d71527d09",
     "scripts/inputs.py": "f4442e2593492c8c2f7a24723727ae3044f765583f08bb9a59d829b4d3ed4227",
     "scripts/media.py": "812e78129e91d68ed112cdd01a35ee9ef02042c9800ec8ec32f0139225af20b4",
     "scripts/package_skill.py": "69954b7e14704fbc34b6cc34e1d2f778db8669da4334a1a990b94de2c613bf66",
-    "scripts/planner.py": "648e5ed0097cb494ea297d39967ae4e0e861751906812fa43cfbca24e4ebab75",
+    "scripts/planner.py": "baadae9d8fed70b4b234d26e776d9a63b3b63cb713063c62c641426b670d5955",
     "tests/test_audio.py": "e950b1b08036d67414d6e1f231fb4d18ec80611b0b322ffd3615a1d59ef34497",
     "tests/test_controller.py": "416619956d3aa87ff4b769ff54d7cbf099ed643ac1e7388ef71c6b15931a5e19",
     "tests/test_media.py": "eddfac2a1f7fb1688ad7bb6ee218888aad52d8227dd5815f74ee27d0deccc084",
