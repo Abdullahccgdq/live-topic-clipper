@@ -39,22 +39,32 @@ class MediaExportTests(unittest.TestCase):
         path.mkdir(exist_ok=False)
         return path
 
-    def source(self, root, *, audio=True, origin=0, delay=0.0, hdr=False):
+    def source(self, root, *, audio=True, origin=0, delay=0.0, hdr=False,
+               rate='25', gop=25, bframes=2, pcm=False, chirp=False, open_gop=False):
         source = root/'source.mov'
         command = [FFMPEG, '-nostdin', '-hide_banner', '-loglevel', 'error', '-n',
-                   '-f', 'lavfi', '-i', 'testsrc2=size=160x90:rate=25:duration=8']
+                   '-f', 'lavfi', '-i', f'testsrc2=size=160x90:rate={rate}:duration=8']
         if audio:
-            command += ['-itsoffset', str(delay), '-f', 'lavfi', '-i',
-                        'sine=frequency=440:sample_rate=48000:duration=8', '-map', '0:v:0', '-map', '1:a:0']
+            command += ['-itsoffset', str(delay)]
+            if chirp:
+                command += ['-i', self.external(root)['path']]
+            else:
+                command += ['-f', 'lavfi', '-i',
+                            'sine=frequency=440:sample_rate=48000:duration=8']
+            command += ['-map', '0:v:0', '-map', '1:a:0']
         else:
             command += ['-map', '0:v:0']
-        command += ['-c:v', 'libx264', '-preset', 'fast', '-g', '25', '-keyint_min', '25',
-                    '-sc_threshold', '0', '-bf', '2', '-pix_fmt', 'yuv422p10le' if hdr else 'yuv420p']
+        command += ['-c:v', 'libx264', '-preset', 'fast', '-g', str(gop), '-keyint_min', str(gop),
+                    '-sc_threshold', '0', '-bf', str(bframes), '-pix_fmt', 'yuv422p10le' if hdr else 'yuv420p']
+        params = ['open-gop=1'] if open_gop else []
         if hdr:
             command += ['-color_primaries', 'bt2020', '-color_trc', 'arib-std-b67', '-colorspace', 'bt2020nc',
-                        '-x264-params', 'colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc', '-movflags', '+write_colr']
+                        '-movflags', '+write_colr']
+            params.append('colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc')
+        if params:
+            command += ['-x264-params', ':'.join(params)]
         if audio:
-            command += ['-c:a', 'aac', '-b:a', '96k', '-shortest']
+            command += (['-c:a', 'pcm_s16be'] if pcm else ['-c:a', 'aac', '-b:a', '96k']) + ['-shortest']
         if origin:
             command += ['-output_ts_offset', str(origin)]
         command += [str(source)]
@@ -212,6 +222,119 @@ class MediaExportTests(unittest.TestCase):
         with self.assertRaisesRegex(ClipError,'does not cover'):
             self.export(source,info,root,mode='copy',external=external)
         self.assertFalse((root/'delivery'/'001.mov').exists())
+
+    def test_copy_camera_rate_pcm_head_and_tail(self):
+        root=self.root('camera-rate-pcm')
+        source,info=self.source(root,hdr=True,rate='60000/1001',gop=30,bframes=3,pcm=True)
+        result=self.export(source,info,root,mode='copy',start=1.34,end=4.43)
+        self.assertTrue(result['copy_boundary_check']['head_payload_and_timestamps_checked'])
+        self.assertEqual(result['probe_facts']['audio']['codec_name'],'pcm_s16be')
+        self.assertLess(abs(result['audio_tail_check']['observed_end']-result['audio_tail_check']['expected_end']),.025)
+        self.assertAlmostEqual(result['duration'],result['actual_source_end']-result['actual_source_start'],delta=.02)
+
+    def test_copy_external_nonzero_origin_physical_end_waveform(self):
+        root=self.root('copy-external-origin-tail')
+        source,info=self.source(root,origin=5,rate='60000/1001',gop=30,bframes=3)
+        duration=source_duration(info)
+        external=self.external(root,seconds=9)
+        result=self.export(source,info,root,mode='copy',start=6.3,end=duration,external=external)
+        self.assertAlmostEqual(result['actual_source_end'],duration,delta=.02)
+        decoded=self.decode(result['file'],root,'decoded')
+        for relative in (.25,1.0):
+            i=round((result['video_start_time']+relative-result['audio_start_time'])*48000)
+            y=[float(v) for v in decoded[i:i+10000]]
+            t0=result['actual_source_start']+relative
+            x=[.2*32767*math.sin(2*math.pi*(700*(t0+j/48000)+60*(t0+j/48000)**2)) for j in range(len(y))]
+            self.assertEqual(len(y),10000)
+            mx,my=sum(x)/len(x),sum(y)/len(y)
+            x=[v-mx for v in x]; y=[v-my for v in y]
+            corr=sum(a*b for a,b in zip(x,y))/math.sqrt(sum(a*a for a in x)*sum(b*b for b in y))
+            self.assertGreater(corr,.90,(relative,corr,result))
+
+    def assert_chirp_aligned(self, result, root, relative):
+        decoded = self.decode(result['file'], root, 'decoded')
+        i = round((result['video_start_time'] + relative - result['audio_start_time']) * 48000)
+        y = [float(v) for v in decoded[i:i+10000]]
+        self.assertEqual(len(y), 10000)
+        t0 = result['actual_source_start'] + relative
+        x = [.2*32767*math.sin(2*math.pi*(700*(t0+j/48000)+60*(t0+j/48000)**2)) for j in range(len(y))]
+        mx, my = sum(x)/len(x), sum(y)/len(y)
+        x = [v-mx for v in x]; y = [v-my for v in y]
+        corr = sum(a*b for a,b in zip(x,y)) / math.sqrt(sum(a*a for a in x)*sum(b*b for b in y))
+        self.assertGreater(corr, .90, (corr, result))
+
+    def test_copy_short_all_i_packet_sample(self):
+        root = self.root('copy-short-all-i')
+        source, info = self.source(root, audio=False, gop=1, bframes=0)
+        result = self.export(source, info, root, mode='copy', start=1.001, end=1.03)
+        self.assertTrue(result['copy_boundary_check']['head_payload_and_timestamps_checked'])
+        self.assertAlmostEqual(result['actual_source_start'], 1, delta=1e-6)
+        self.assertAlmostEqual(result['actual_source_end'], 1.04, delta=1e-6)
+        self.assertEqual(result['probe_facts']['video']['nb_frames'], '1')
+
+    def test_copy_native_open_gop_chirp_alignment(self):
+        root = self.root('copy-native-open-gop-chirp')
+        source, info = self.source(root, pcm=True, chirp=True, open_gop=True,
+                                  rate='60000/1001', gop=30, bframes=3, origin=5)
+        result = self.export(source, info, root, mode='copy', start=1.34, end=4.43)
+        self.assert_chirp_aligned(result, root, .6)
+        check = result['copy_boundary_check']
+        self.assertTrue(check['head_payload_and_timestamps_checked'])
+        self.assertGreater(check['tail_packet_timestamps_checked'], 0)
+        self.assertLess(check['presentation_end_tolerance_seconds'], .001)
+        self.assertLessEqual(abs(result['audio_tail_check']['observed_end']-
+                                 result['audio_tail_check']['expected_end']),
+                             result['audio_tail_check']['tolerance_seconds'])
+
+    def test_copy_missing_tail_packet_is_rejected_without_cache(self):
+        import media
+        root = self.root('missing-tail-packet'); source, info = self.source(root)
+        original = media._packets
+        def missing_packet(*args, **kwargs):
+            packets = original(*args, **kwargs)
+            return packets[:-1] if args[3] == 'output-tail' else packets
+        with patch('media._packets', side_effect=missing_packet):
+            with self.assertRaisesRegex(ClipError, 'tail packet timestamps differ'):
+                self.export(source, info, root, mode='copy', start=1.34, end=4.43)
+        self.assertTrue((root/'delivery/001.mov').is_file())
+        self.assertFalse((root/'private/001.media.json').exists())
+
+    def test_copy_external_demuxer_fallback_uses_negative_offset(self):
+        import media
+        root = self.root('external-fallback')
+        source, info = self.source(root, audio=False, origin=5)
+        external = self.external(root)
+        original = media._copy_bounds
+        def earlier_seek(*args, **kwargs):
+            bounds = original(*args, **kwargs)
+            # Seek inside the same GOP: FFmpeg still reads its preceding K
+            # packet, but subtracts this later seek from packet timestamps.
+            bounds['seek_timestamp'] += .25
+            bounds['video_seconds'] -= .25
+            sample = media._copy_seek_head(source, FFMPEG, root/'seek-logs', bounds['seek_timestamp'])
+            self.assertAlmostEqual(sample[0]['pts'], bounds['seek_packets'][0]['pts'])
+            bounds['seek_packets'] = sample
+            return bounds
+        with patch('media._copy_bounds', side_effect=earlier_seek):
+            result = self.export(source, info, root, mode='copy', start=2.34, end=4.43, external=external)
+        self.assert_chirp_aligned(result, root, .6)
+        command = json.loads(next((root/'private/logs').glob('export*.command.json')).read_text(encoding='utf-8'))['argv']
+        self.assertNotIn('-itsoffset', command)
+        self.assertEqual(command[command.index('-af')+1], 'asetpts=PTS+(-0.250000000)/TB')
+
+    def test_copy_first_packet_mismatch_is_rejected_without_cache(self):
+        import media
+        root=self.root('head-mismatch'); source,info=self.source(root)
+        original=media._copy_output_head
+        def wrong_head(*args):
+            packets=original(*args)
+            packets[0]['data_hash']='SHA256:'+'0'*64
+            return packets
+        with patch('media._copy_output_head',side_effect=wrong_head):
+            with self.assertRaisesRegex(ClipError,'first packet payload differs'):
+                self.export(source,info,root,mode='copy',start=1.34,end=4.43)
+        self.assertTrue((root/'delivery/001.mov').is_file())
+        self.assertFalse((root/'private/001.media.json').exists())
 
     def test_changed_settings_and_audio_cannot_reuse(self):
         root=self.root('signature'); source,info=self.source(root)

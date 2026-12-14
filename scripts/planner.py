@@ -8,7 +8,7 @@ import unicodedata
 
 from common import ClipError, safe_name
 
-VERSION = '2.1.1'
+VERSION = '2.1.2'
 
 
 def number(value, label):
