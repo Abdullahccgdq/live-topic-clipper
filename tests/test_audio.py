@@ -245,6 +245,7 @@ class ExternalAudioTests(unittest.TestCase):
         write_wave(recording, external, rate)
         context = self.context(root, video, info, recording, duration, mode='auto')
         result = prepare_external_audio(context)
+        self.assertGreater(len(result['sync']['intermediate_checks']), 0)
         self.assertAlmostEqual(result['sync']['offset_seconds'], offset, delta=0.006)
         self.assertAlmostEqual(result['sync']['drift_ppm'], 600, delta=70)
         self.assertGreaterEqual(len(result['sync']['measurements']), 3)
@@ -258,6 +259,21 @@ class ExternalAudioTests(unittest.TestCase):
         again = prepare_external_audio(context)
         self.assertTrue(again['reused'])
         self.assertEqual(again['fingerprint'], result['fingerprint'])
+
+    def test_presets(self):
+        root = self.case('presets')
+        x = self.signal(8)
+        video, info = self.video(root, x)
+        recording = root / 'external.wav'
+        write_wave(recording, x)
+        for preset in ('original', 'natural', 'strong', 'standard'):
+            ctx = self.context(root / preset, video, info, recording, 8)
+            ctx['job']['external_audio']['preset'] = preset
+            result = prepare_external_audio(ctx)
+            self.assertEqual(result['preset'], preset)
+            self.assertEqual(result['frames'], 384000)
+            ctx['readonly'] = True
+            self.assertTrue(prepare_external_audio(ctx)['reused'])
 
     def test_manual_without_video_audio_preserves_frames_tail_and_cache(self):
         root = self.case('manual-no-source-audio')

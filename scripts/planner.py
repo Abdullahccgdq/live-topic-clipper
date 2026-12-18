@@ -8,7 +8,7 @@ import unicodedata
 
 from common import ClipError, safe_name
 
-VERSION = '2.1.2'
+VERSION = '2.2.0'
 
 
 def number(value, label):
@@ -35,6 +35,30 @@ def topic_folders(topics):
         occupied[folded] = topic['id']
         folders[topic['id']] = folder
     return folders
+
+
+def _assign_file_stems(clips):
+    # Keep the numeric stem for descriptions and private cache paths. Allocate
+    # globally unique delivery names so importing all folders stays unambiguous.
+    totals = Counter(c['topic_id'] for c in clips)
+    used = set()
+    for clip in clips:
+        base = safe_name(clip['topic_title'])
+        device = unicodedata.normalize('NFKC', base.split('.')[0]).strip().upper()
+        if device in {'CONIN$', 'CONOUT$'} or safe_name(device) == '_' + device:
+            base = '_' + base
+        serial = '_' + clip['stem'] if totals[clip['topic_id']] > 1 else ''
+        attempt = 1
+        while True:
+            suffix = (f'~{attempt}' if attempt > 1 else '') + serial
+            # Reserve suffix space, even for a title truncated to the limit.
+            name = safe_name(base[:60 - len(suffix)].rstrip(' .') + suffix)
+            key = unicodedata.normalize('NFKC', name).casefold()
+            if key not in used:
+                used.add(key)
+                clip['file_stem'] = name
+                break
+            attempt += 1
 
 
 def make_plan(data, topics, duration, run_id):
@@ -92,6 +116,7 @@ def make_plan(data, topics, duration, run_id):
     for n, clip in enumerate(clips, 1):
         serials[clip['topic_id']] += 1
         clip.update(clip_id=f'C{n:03d}', stem=f'{serials[clip["topic_id"]]:03d}')
+    _assign_file_stems(clips)
     return {'schema_version': 2, 'run_id': run_id, 'source_duration': duration,
             'clips': clips, 'not_found_topic_ids': [t for t in index if t in absent]}
 

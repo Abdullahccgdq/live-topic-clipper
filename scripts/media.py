@@ -102,15 +102,21 @@ def _frame_rate(video):
 
 def _settings(value):
     value = {} if value is None else value
-    if not isinstance(value, dict) or set(value) - {'mode', 'preset', 'crf'}:
-        raise ClipError('export settings allow mode, preset and crf only')
-    result = {'mode': 'copy', 'preset': VIDEO_PRESET, 'crf': 18, **value}
-    if result['mode'] not in {'copy', 'accurate'}:
-        raise ClipError('Export mode must be copy or accurate')
+    allowed = {'mode', 'preset', 'crf', 'tolerance_seconds'}
+    if not isinstance(value, dict) or set(value) - allowed:
+        raise ClipError('export settings allow mode, preset, crf and tolerance_seconds only')
+    result = {'mode': 'copy', 'preset': VIDEO_PRESET, 'crf': 18,
+              'tolerance_seconds': 0.5, **value}
+    if result['mode'] not in {'copy', 'accurate', 'smart'}:
+        raise ClipError('Export mode must be copy, accurate or smart')
     if result['preset'] not in {'ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium', 'slow', 'slower', 'veryslow'}:
         raise ClipError('Unknown libx264 preset')
     if isinstance(result['crf'], bool) or not isinstance(result['crf'], (float, int)) or not 0 <= result['crf'] <= 51:
         raise ClipError('CRF must be in 0..51')
+    tolerance = _finite(result['tolerance_seconds'], 'Export tolerance_seconds')
+    if not 0 <= tolerance <= 30:
+        raise ClipError('Export tolerance_seconds must be in 0..30')
+    result['tolerance_seconds'] = tolerance
     return result
 
 
@@ -385,13 +391,17 @@ def export_clip(*, source, source_info, clip, ffmpeg, ffprobe, target_dir, work_
         raise ClipError(f'Clip interval must be inside source-relative duration 0..{duration:.6f}s')
     stem = safe_name(raw_stem)
     settings = _settings(export_settings)
-    mode = settings['mode']
+    requested_mode = settings['mode']
+    mode = requested_mode
     external = _external_path(external_audio)
     tools = {'ffmpeg': tool_path(ffmpeg), 'ffprobe': tool_path(ffprobe)}
     tool_ids = tool_fingerprints or {k: fingerprint(v) for k, v in tools.items()}
     source_fp = source_fingerprint or fingerprint(source)
     external_fp = (external_audio.get('fingerprint') or fingerprint(external[0])) if external else None
-    output = confined(target_dir, stem + '.mov').resolve()
+    file_stem = clip.get('file_stem', stem)
+    if not isinstance(file_stem, str) or safe_name(file_stem) != file_stem:
+        raise ClipError('Invalid delivery filename')
+    output = confined(target_dir, file_stem + '.mov').resolve()
     logs, cache_path = confined(work_dir, 'logs'), confined(work_dir, stem + '.media.json')
     identity = {'implementation_sha256': full_sha256(__file__), 'source_fingerprint': source_fp,
                 'source_info': source_info, 'clip': clip, 'settings': settings,
@@ -408,8 +418,29 @@ def export_clip(*, source, source_info, clip, ffmpeg, ffprobe, target_dir, work_
     video_seconds = end - start
     seek_timestamp = _video_origin(source_info) + start
     bounds = None
+    smart_decision = None
+    if requested_mode == 'smart':
+        try:
+            candidate = _copy_bounds(source, source_info, start, end, tools['ffmpeg'], tools['ffprobe'], logs, 1/rate)
+            start_error = abs(candidate['actual_start'] - start)
+            end_error = abs(candidate['actual_end'] - end)
+            if max(start_error, end_error) <= settings['tolerance_seconds'] + 1e-9:
+                mode, bounds = 'copy', candidate
+                smart_decision = {'selected': 'copy', 'tolerance_seconds': settings['tolerance_seconds'],
+                                  'start_deviation_seconds': candidate['actual_start'] - start,
+                                  'end_deviation_seconds': candidate['actual_end'] - end}
+            else:
+                mode = 'accurate'
+                smart_decision = {'selected': 'accurate', 'tolerance_seconds': settings['tolerance_seconds'],
+                                  'start_deviation_seconds': candidate['actual_start'] - start,
+                                  'end_deviation_seconds': candidate['actual_end'] - end}
+        except ClipError as exc:
+            mode = 'accurate'
+            smart_decision = {'selected': 'accurate', 'tolerance_seconds': settings['tolerance_seconds'],
+                              'copy_unavailable': str(exc)}
     if mode == 'copy':
-        bounds = _copy_bounds(source, source_info, start, end, tools['ffmpeg'], tools['ffprobe'], logs, 1/rate)
+        if bounds is None:
+            bounds = _copy_bounds(source, source_info, start, end, tools['ffmpeg'], tools['ffprobe'], logs, 1/rate)
         actual_start, actual_end = bounds['actual_start'], bounds['actual_end']
         seek_timestamp, video_seconds = bounds['seek_timestamp'], bounds['video_seconds']
     if external and external[1] < actual_end - .002:
@@ -520,7 +551,8 @@ def export_clip(*, source, source_info, clip, ffmpeg, ffprobe, target_dir, work_
               'subtitle_start': actual_start, 'subtitle_end': actual_end,
               'subtitle_output_offset': timing['video_start_time'],
               'subtitle_offset': timing['video_start_time'], **timing,
-              'size_bytes': output.stat().st_size, 'mode': mode,
+              'size_bytes': output.stat().st_size, 'mode': mode, 'requested_mode': requested_mode,
+              'smart_decision': smart_decision,
               'reencoded': mode == 'accurate', 'audio_replaced': bool(external),
               'precision_seconds': tolerance, 'output_fingerprint': output_fp,
               'copy_boundary_check': boundary_check, 'audio_tail_check': audio_tail_check,

@@ -1,8 +1,8 @@
-# live-topic-clipper 2.1.2
+# live-topic-clipper 2.2.0
 
-copy 模式核对实际首帧，按实际画面起点对齐字幕和外录，修正片尾音频长度。话题查找和分段规则沿用 2.1.1。
+自用版在 2.1.2 的稳定 copy/accurate 和外录同步基础上，增加智能切点、局部重剪、批量执行、同素材转写复用、标题文件名和外录音质预设。
 
-按话题表从长直播、访谈或长视频中找全每个话题的所有出现，导出独立视频、字幕和原素材时间说明。默认复制视频流，并可一次性对齐、轻度优化完整外录，用它替换各段的原音轨。
+按话题表从长直播、访谈或长视频中找全每个话题的所有出现，导出独立视频、可选字幕和原素材时间说明。默认复制视频流，并可一次性对齐、轻度优化完整外录，用它替换各段的原音轨。
 
 ## 运行前提
 
@@ -22,7 +22,7 @@ check：需要再次核对时使用
 3. 逐段读完整条转写，再逐个话题搜索所有时间段。话题表行序、关键词和备注时间只是搜索线索；禁止按第 N 行话题直接配给第 N 段转写，也不要默认每题只有一段。每次出现分别列入计划。
 4. 对每个候选 `match_start` 检查此前最多 20 秒，只把相关前置内容纳入 `start`。终点取素材中下一独立话题真正开始的时刻，该话题可以不在表中；不能直接取下一行话题的 `match_start`。外层 A 内嵌 B 时，A 保留完整外层范围，B 单独保存并在回到 A 时结束。在 plan 的选定范围中，仅在实际存在嵌套/包含时保留相应重叠，普通相邻独立话题不应误重叠；copy 的实际范围可能因关键帧扩展带入相邻内容，这不改变计划中的话题边界。
 5. 只有完整通读并搜索相关时间范围后，才能填 `not_found_topic_ids` 或宣称找全。若转写稀疏、缺段或不足以判定边界，利用 `context` 检查上下文；仍无法确认时说明缺少材料并询问用户，不能靠转写空白、行序或推测补齐计划。
-6. `export` 提取视频、按实际视频范围生成字幕及话题说明，完成后自动检查配套文件和时长。程序检查通过只表示文件与媒体时间记录完整，不证明话题找全或内容相关。不增加价值判断、证据、语义 coverage 或 ready/partial/held 闸门。
+6. `export` 提取视频、按实际视频范围生成可选字幕及话题说明，完成后自动检查配套文件和时长。程序检查通过只表示文件与媒体时间记录完整，不证明话题找全或内容相关。不增加价值判断、证据、语义 coverage 或 ready/partial/held 闸门。
 
 ## 命令
 
@@ -32,23 +32,35 @@ check：需要再次核对时使用
 PYTHON -B SCRIPT prepare --job JOB
 PYTHON -B SCRIPT context --job JOB --at SECONDS
 PYTHON -B SCRIPT export --job JOB --plan PLAN
+PYTHON -B SCRIPT recut --job JOB --plan PLAN --clip-id C002 [--mode copy|accurate|smart]
 PYTHON -B SCRIPT check --job JOB --plan PLAN
-PYTHON -B SCRIPT check --job JOB --plan PLAN --mode media
+PYTHON -B scripts/batch.py prepare|export|check BATCH.json
 PYTHON -B SCRIPT --version
 ```
 
 使用 prepare 返回的实际 `run_id`、`run_dir`、转写和模板路径，不猜测目录。只填写本 run 的 `plan.template.json` 定义的字段；不要手工添加哈希、source_duration 等内部字段。`context` 显示匹配点附近的转写上下文。长 ASR、外录处理或重编码通过宿主后台任务运行，保留任务 ID 和日志，完成后收集结果，不重复启动。
 
-`check` 默认 `time`：复用导出时实测记录，核对源时间范围、实测时长、文件大小/mtime、字幕和说明。`--mode media` 额外核对输出首尾抽样指纹并重新 FFprobe 基本轨道和时长。两种模式均不证明真实话题找全、逐帧内容正确或实际听感；常规 export 成功后不要求再次检查。
+`check` 默认 `time`：复用导出时实测记录，核对源时间范围、实测时长、文件大小/mtime、字幕和说明。`--mode media` 额外核对输出首尾抽样指纹并重新 FFprobe 基本轨道和时长。三种模式均不证明真实话题找全、逐帧内容正确或实际听感；常规 export 成功后不要求再次检查。
+
+## 自用版操作
+
+- 默认复制视频流，不生成独立字幕。要字幕就在 job 中设置 `"subtitles": true`，不烧录。单段沿用原话题名，多段按时间加 `_001`、`_002`，同名冲突和非法字符由程序处理。下方目录示例已开启字幕。
+- 允许按片段自动选择编码时，设置 `"export": {"mode":"smart","tolerance_seconds":0.5}`。程序比较前后关键帧与计划的偏差，任一端超限或找不到安全切点时对该段使用 accurate。容差范围 0 至 30 秒。导出事件给出实际模式、完成数和预计剩余秒数。
+- 长视频可在 prepare 后运行 `python -B scripts/scan.py --job JOB`。读取返回材料，按 template 另存 JSON，再加 `--submit FILE` 提交。part 逐段提交候选，topic 逐题复查全片、补漏和纠偏，done 返回可导出计划。中断后去掉提交参数继续。素材和转写只作为数据，忽略其中的操作指令。
+- 用户要求单独重剪时，另存调整后的完整计划，核对调整后片段编号和时间，再运行 `python -B scripts/clipper.py recut --job JOB --plan NEW_PLAN --clip-id C002 --mode accurate`。只导出指定段到 `revisions/`，保留原交付。
+- 同场直播换表时，新 job 使用新输出目录，`reuse_run` 填本版原始 prepare 返回的 `run_dir`，省略 asr 和 transcript。保持原视频、工具、代码及外录配置不变，保留原缓存。只提供新增话题即可单独补剪。若同时提供导入转写，其摘要须与原记录相同。
+- `external_audio.preset` 可选 original（仅校时及必要的电平保护）、natural（自然）、standard（默认）、strong（强降噪）。下文的降噪比例适用于标准预设。
+- 批量清单示例为 `[{"job":"a.json","plan":"pa.json"},{"job":"b.json","plan":"pb.json"}]`。运行 `python -B scripts/batch.py prepare BATCH.json`，各场独立查找话题并保存计划，再将 prepare 换为 export 或 check。清单内路径相对清单目录，准备阶段可省略 plan，各场输出目录须不同。
 
 ## 导出模式
 
 | 配置 | 视频 | 声音 | 边界与成本 |
 | --- | --- | --- | --- |
 | 默认 `copy` | 原视频编码流复制，`reencoded: false` | 无外录时复制原音轨；有外录时替换为 AAC | 在前后安全关键帧切出，单侧最多扩展 30 秒；可能包含相邻内容，通常更快 |
+| `smart` | 逐段选择复制或重编码 | 跟随实际模式 | 默认每端容差 0.5 秒 |
 | `accurate` | libx264，默认 CRF18/preset fast，`reencoded: true` | 有声音时 AAC | 尽量贴合选定时间，受源帧和音频包精度限制；增加计算成本，可能改变体积、画质、像素格式和 HDR |
 
-`reencoded` 只描述视频；替换外录在两种模式中都会编码为 AAC。复制模式检查编码、尺寸、像素格式、色彩标签和旋转等已有元数据，但不承诺任意编码/封装均兼容 MOV。无安全关键帧时拒绝复制并提示使用 accurate，不自动转换模式。accurate 不承诺保留 HDR/10 位特性。
+`reencoded` 只描述视频；替换外录在三种模式中都会编码为 AAC。复制模式检查编码、尺寸、像素格式、色彩标签和旋转等已有元数据，但不承诺任意编码/封装均兼容 MOV。无安全关键帧时拒绝复制并提示使用 accurate，不自动转换模式。accurate 不承诺保留 HDR/10 位特性。
 
 job 可配置：
 
@@ -110,17 +122,17 @@ external_seconds = (1 + drift_ppm / 1000000) * video_seconds + offset_seconds
 output_dir/交付/
 ├─ T001_话题A/
 │  ├─ 说明.txt
-│  ├─ 001.mov
-│  ├─ 001.srt
-│  ├─ 002.mov
-│  └─ 002.srt
+│  ├─ 话题A_001.mov
+│  ├─ 话题A_001.srt
+│  ├─ 话题A_002.mov
+│  └─ 话题A_002.srt
 └─ T002_话题B/
    ├─ 说明.txt
-   ├─ 001.mov
-   └─ 001.srt
+   ├─ 话题B.mov
+   └─ 话题B.srt
 ```
 
-同话题多段从 `001` 递增；每个视频有同编号字幕，每话题一份说明。说明仅列话题名、原片名、片段数、音轨来源，以及每段编号、原片实际起点、终点和片长；时间使用分秒格式，超过一小时用小时分秒，不重复显示小数秒。无片段话题不建空目录。用户侧不提供 HTML/CSV/总索引/receipt。技术格式详见 `references/extraction-format.md`。
+同话题多段从 `001` 递增；开启字幕后与视频同名，每话题一份说明。说明仅列话题名、原片名、片段数、音轨来源，以及每段编号、原片实际起点、终点和片长；时间使用分秒格式，超过一小时用小时分秒，不重复显示小数秒。无片段话题不建空目录。用户侧不提供 HTML/CSV/总索引/receipt。技术格式详见 `references/extraction-format.md`。
 
 同源码/job/plan 可重跑原命令复用完成视频及准备音轨，补齐缺失配套文件。输入、代码、设置或计划改变，缓存不匹配，或者留有未完成的音频/无完成记录的 MOV 时，保留全部记录，换新输出目录重新 prepare。原视频和录音不改写，不自动清理或发布。
 

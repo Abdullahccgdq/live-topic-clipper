@@ -22,7 +22,7 @@ PROXY_RATE = 4000
 MAX_DRIFT_PPM = 2000.0
 MAX_RESIDUAL_SECONDS = 0.040
 EDGE_ALLOWANCE_SECONDS = 0.100
-IMPLEMENTATION = 'external-audio-2.1.2-v1'
+IMPLEMENTATION = 'external-audio-2.2.0-v1'
 
 
 def _number(value, label):
@@ -295,7 +295,25 @@ def _automatic_sync(context, audio, work, ffmpeg, maximum):
     slope, offset, kept, extra_rejected = _fit(refined, duration, np)
     if abs(offset) > maximum + MAX_RESIDUAL_SECONDS:
         raise ClipError('Estimated external recording offset exceeds max_offset_seconds')
-    return {'mode': 'auto', 'offset_seconds': offset, 'drift_ppm': (slope - 1) * 1e6,
+    checks = []
+    for ratio in (.29, .43, .57, .71):
+        start = duration * ratio - window / 2
+        i = round((start - audio_delay) * PROXY_RATE)
+        positions = (offset + slope * (start - .25)) * PROXY_RATE + slope * np.arange(count + PROXY_RATE // 2)
+        if i < 0 or i+count > len(video_proxy) or positions[0] < 0 or positions[-1] >= len(external)-1:
+            continue
+        lo, hi = int(positions[0]), int(positions[-1])+2
+        sample = np.interp(positions, np.arange(lo, hi), external[lo:hi])
+        try:
+            lag, score, _, _ = _match(video_proxy[i:i+count], sample, np)
+        except ClipError as exc:
+            failures.append({'video_region_start': start, 'reason': str(exc)})
+            continue
+        residual = slope * (lag / PROXY_RATE - .25)
+        if abs(residual) > MAX_RESIDUAL_SECONDS:
+            raise ClipError('Intermediate recording alignment exceeds 40 ms')
+        checks.append({'video_seconds': duration * ratio, 'residual_seconds': residual, 'correlation': score})
+    return {'mode': 'auto', 'offset_seconds': offset, 'intermediate_checks': checks, 'drift_ppm': (slope - 1) * 1e6,
             'scale': slope, 'mapping': 'external_seconds = scale * video_seconds + offset_seconds',
             'measurements': kept, 'rejected_measurements': rejected + extra_rejected,
             'unmatched_regions': failures, 'video_audio_start_offset_seconds': audio_delay,
@@ -359,6 +377,9 @@ def prepare_external_audio(context):
         raise ClipError('external_audio.path must name an existing recording')
     audio = Path(config['path']).expanduser().resolve(strict=True)
     video = Path(job['video']).expanduser().resolve(strict=True)
+    preset = config.get('preset', 'standard')
+    if preset not in ('original', 'natural', 'standard', 'strong'):
+        raise ClipError('Invalid audio preset')
     settings = _sync_settings(job)
     duration = _number(context['duration'], 'Video duration')
     if duration <= 0:
@@ -370,7 +391,7 @@ def prepare_external_audio(context):
     source_fp, audio_fp = fingerprint(video), fingerprint(audio)
     if source_fp != context['identity']['source']:
         raise ClipError('Video source changed before external audio preparation')
-    identity = {'implementation': IMPLEMENTATION, 'code_sha256': full_sha256(__file__),
+    identity = {'implementation': IMPLEMENTATION, 'preset': preset, 'code_sha256': full_sha256(__file__),
                 'source': source_fp, 'external_audio': audio_fp, 'sync': settings,
                 'video_duration': duration, 'source_info': context['source_info'],
                 'ffmpeg': fingerprint(ffmpeg), 'ffprobe': fingerprint(ffprobe)}
@@ -386,6 +407,8 @@ def prepare_external_audio(context):
         if fingerprint(video) != source_fp or fingerprint(audio) != audio_fp:
             raise ClipError('Input changed while checking the external audio cache')
         return {**result, 'reused': True}
+    if context.get('readonly'):
+        raise ClipError('Missing reusable external audio')
     if work.exists() and any(work.iterdir()):
         raise ClipError('Incomplete external audio artifacts retained; use a new output_dir instead of overwriting them')
     work.mkdir(parents=True, exist_ok=True)
@@ -447,6 +470,12 @@ def prepare_external_audio(context):
              '[w][d]amix=inputs=2:duration=shortest:weights=0.8 0.2:normalize=0,'
              f'aformat=sample_rates={RATE}:channel_layouts={"mono" if channels == 1 else "stereo"},'
              f'atrim=start_sample=1200:end_sample={n + 1200},asetpts=PTS-STARTPTS[out]')
+    if preset == 'original':
+        graph = f'[0:a:0]apad=whole_len={n},atrim=end_sample={n},asetpts=PTS-STARTPTS[out]'
+    elif preset == 'natural':
+        graph = graph.replace('nr=8:', 'nr=4:').replace('0.8 0.2', '0.5 0.5')
+    elif preset == 'strong':
+        graph = graph.replace('nr=8:', 'nr=16:').replace('0.8 0.2', '0.95 0.05')
     _run(ffmpeg, ['-i', aligned, '-filter_complex', graph, '-map', '[out]', '-map_metadata', '-1',
                   '-ar', str(RATE), '-ac', str(channels), '-c:a', 'pcm_f32le', '-rf64', 'auto', clean], work, 'conservative-clean')
     if _pcm_frames(probe_media(clean, ffprobe, work / 'logs')) != (n, RATE, channels, 'pcm_f32le'):
@@ -454,6 +483,8 @@ def prepare_external_audio(context):
     clean_loudness = _loudness(ffmpeg, clean, work, 'clean-loudness')
     measured_i = clean_loudness['integrated_lufs']
     gain = min(6.0, max(0.0, -16.4 - measured_i + 0.1)) if measured_i is not None else 0.0
+    if preset == 'original':
+        gain = 0.0
     final = work / 'optimized-aligned-48k24bit.wav'
     peak_filters = (f'volume={gain:.9f}dB,aresample=192000,'
                     'alimiter=limit=0.749894209:attack=5:release=80:level=false:latency=true,aresample=48000')
@@ -468,7 +499,7 @@ def prepare_external_audio(context):
     if fingerprint(video) != source_fp or fingerprint(audio) != audio_fp:
         raise ClipError('Original video or recording changed during processing; no reusable completion marker written')
     report_path = work / 'audio-report.json'
-    result = {'path': str(final), 'fingerprint': fingerprint(final), 'sync': sync,
+    result = {'preset': preset, 'path': str(final), 'fingerprint': fingerprint(final), 'sync': sync,
               'loudness': loudness, 'duration': n / RATE, 'report_path': str(report_path),
               'sample_rate': RATE, 'channels': channels, 'frames': n, 'bits_per_sample': 24}
     report = {'completed': True, 'identity': identity, 'result': result,

@@ -1,13 +1,15 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:live-topic-clipper:job:v2.1.2",
-  "title": "live-topic-clipper 2.1.2 job",
+  "$id": "urn:live-topic-clipper:job:v2.2.0",
+  "title": "live-topic-clipper 2.2.0 job",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "project_id", "video", "topics", "output_dir"],
   "properties": {
     "schema_version": {"const": 2},
     "project_id": {"type": "string", "minLength": 1},
+    "reuse_run": {"type":"string", "minLength":1},
+    "subtitles": {"type":"boolean", "default":false},
     "video": {"type": "string", "minLength": 1},
     "topics": {"type": "string", "minLength": 1},
     "output_dir": {"type": "string", "minLength": 1},
@@ -21,14 +23,16 @@
     "export": {
       "type": "object", "additionalProperties": false,
       "properties": {
-        "mode": {"enum": ["copy", "accurate"], "default": "copy"},
+        "mode": {"enum": ["copy", "accurate", "smart"], "default": "copy"},
         "preset": {"enum": ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"], "default": "fast"},
+        "tolerance_seconds": {"type":"number", "minimum":0, "maximum":30, "default":0.5},
         "crf": {"type": "integer", "minimum": 0, "maximum": 51, "default": 18}
       }
     },
     "external_audio": {
       "type": "object", "additionalProperties": false, "required": ["path"],
       "properties": {
+        "preset": {"enum":["original","natural","standard","strong"], "default":"standard"},
         "path": {"type": "string", "minLength": 1},
         "sync": {
           "type": "object", "additionalProperties": false,
@@ -58,8 +62,9 @@
     }
   },
   "oneOf": [
-    {"required": ["transcript"], "not": {"required": ["asr"]}},
-    {"required": ["asr"], "not": {"required": ["transcript"]}}
+    {"required": ["transcript"], "not": {"required": ["reuse_run"]}},
+    {"required": ["asr"]},
+    {"required": ["reuse_run"]}
   ],
   "$comment": "Paths are job-relative unless absolute. Imported transcripts must use the video timeline. Reuse plans only with this run's new run_id."
 }

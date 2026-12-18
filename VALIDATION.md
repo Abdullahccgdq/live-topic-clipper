@@ -1,8 +1,8 @@
-# live-topic-clipper 2.1.2 验收记录
+# live-topic-clipper 2.2.0 验收记录
 
-2026-12-14 在 Windows、Python 3.12.14 和本地 FFmpeg / FFprobe 环境运行 59 项测试，全部通过，失败、错误、跳过均为 0。测试前后 Python 文件的 SHA-256 一致，详见 `references/validation-summary.json`。
+Windows、Python 3.12.14、FFmpeg 和 FFprobe 环境中，88 项通过，失败、错误、跳过均为 0，用时 39.239 秒。测试前后脚本及测试文件 SHA-256 一致，见 `references/validation-summary.json`。
 
-本版基于 2.1.1，新增 7 项媒体回归，覆盖相机帧率与 PCM 音频、非零时间起点与外录波形、短全关键帧片段、开放 GOP 原声同步、尾包缺失、起点回退时的外录对齐和首包不匹配。失败输出不得作为成功缓存复用。
+覆盖分段复查、分块接缝、文件命名、字幕开关、批量准备、缓存复用、音频处理和媒体边界。36 秒合成素材验证同一计划分别选择复制和重编码，重剪后原交付文件摘要不变。ASR 复用测试采用模拟的已完成转写。
 
 在技能根目录使用已有环境复验，确保 FFmpeg 和 FFprobe 在 PATH 中，并安装有 NumPy。
 

@@ -18,7 +18,7 @@ from audio import prepare_external_audio
 SCRIPTS = Path(__file__).resolve().parent
 ASR_DEFAULTS = {'device': 'cuda', 'compute_type': None, 'chunk_seconds': 600.0,
                 'context_seconds': 5.0, 'language': 'zh', 'vad_filter': True}
-EXPORT_DEFAULTS = {'mode': 'copy', 'preset': 'fast', 'crf': 18}
+EXPORT_DEFAULTS = {'mode': 'copy', 'preset': 'fast', 'crf': 18, 'tolerance_seconds': 0.5}
 SYNC_DEFAULTS = {'mode': 'auto', 'offset_seconds': 0.0, 'drift_ppm': 0.0,
                  'max_offset_seconds': 120.0}
 
@@ -51,13 +51,16 @@ def load_job(path):
     path = Path(path).expanduser().resolve(strict=True)
     data = read_json(path)
     keys(data, {'schema_version', 'project_id', 'video', 'topics', 'output_dir', 'tools',
-                'transcript', 'asr', 'export', 'external_audio'}, 'job')
+                'transcript', 'asr', 'export', 'external_audio', 'subtitles', 'reuse_run'}, 'job')
     if type(data.get('schema_version')) is not int or data['schema_version'] != 2:
         raise ClipError('Job schema_version must be 2; old jobs are not migrated')
     if not isinstance(data.get('project_id'), str) or not data['project_id'].strip():
         raise ClipError('project_id must be nonempty')
     base = path.parent
     job = {'schema_version': 2, 'project_id': data['project_id'].strip()}
+    job['subtitles'] = data.get('subtitles', False)
+    if type(job['subtitles']) is not bool:
+        raise ClipError('subtitles must be boolean')
     for field in ('video', 'topics'):
         job[field] = str(resolve(data.get(field), base, field, file=True))
     job['output_dir'] = str(resolve(data.get('output_dir'), base, 'output_dir'))
@@ -69,16 +72,21 @@ def load_job(path):
     settings = data.get('export', {})
     keys(settings, set(EXPORT_DEFAULTS), 'export')
     settings = {**EXPORT_DEFAULTS, **settings}
-    if settings['mode'] not in {'copy', 'accurate'}:
-        raise ClipError('export.mode must be copy or accurate')
+    if settings['mode'] not in {'copy', 'accurate', 'smart'}:
+        raise ClipError('export.mode must be copy, accurate or smart')
     if settings['preset'] not in {'ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium', 'slow', 'slower', 'veryslow'}:
         raise ClipError('export.preset must be an x264 preset')
     if type(settings['crf']) is not int or not 0 <= settings['crf'] <= 51:
         raise ClipError('export.crf must be an integer from 0 to 51')
+    if not 0 <= number(settings['tolerance_seconds'], 'tolerance_seconds') <= 30:
+        raise ClipError('tolerance_seconds must be in 0..30')
     job['export'] = settings
     if 'external_audio' in data:
         external = data['external_audio']
-        keys(external, {'path', 'sync'}, 'external_audio')
+        keys(external, {'path', 'sync', 'preset'}, 'external_audio')
+        preset = external.get('preset', 'standard')
+        if preset not in ('original', 'natural', 'standard', 'strong'):
+            raise ClipError('Invalid external audio preset')
         sync = external.get('sync', {})
         keys(sync, set(SYNC_DEFAULTS), 'external_audio.sync')
         sync = {**SYNC_DEFAULTS, **sync}
@@ -90,11 +98,13 @@ def load_job(path):
             raise ClipError('Sync search must be 0..3600 seconds and absolute drift <=2000 ppm')
         if sync['mode'] == 'auto' and (sync['offset_seconds'] or sync['drift_ppm']):
             raise ClipError('Explicit offset/drift require sync.mode manual')
-        job['external_audio'] = {'path': str(resolve(external.get('path'), base, 'external_audio.path', file=True)), 'sync': sync}
-    if 'transcript' in data and 'asr' in data:
-        raise ClipError('Choose either transcript import or asr, not both')
+        job['external_audio'] = {'path': str(resolve(external.get('path'), base, 'external_audio.path', file=True)), 'sync': sync, 'preset': preset}
+    if 'asr' in data and ('transcript' in data or 'reuse_run' in data):
+        raise ClipError('Choose only one of transcript, asr or reuse_run')
     if data.get('transcript') is not None:
         job['transcript'] = str(resolve(data['transcript'], base, 'transcript', file=True))
+    elif 'reuse_run' in data:
+        pass
     else:
         asr = data.get('asr', {})
         keys(asr, set(ASR_DEFAULTS) | {'python', 'model'}, 'asr')
@@ -112,6 +122,8 @@ def load_job(path):
         if asr['compute_type'] is not None and (not isinstance(asr['compute_type'], str) or not asr['compute_type'].strip()):
             raise ClipError('ASR compute_type must be text or null')
         job['asr'] = asr
+    if 'reuse_run' in data:
+        job['reuse_run'] = str(resolve(data['reuse_run'], base, 'reuse_run', directory=True))
     return path, job
 
 
@@ -129,6 +141,26 @@ def open_run(job_path):
         identity['external_audio'] = fingerprint(job['external_audio']['path'])
     if 'transcript' in job:
         identity['transcript_sha256'] = full_sha256(job['transcript'])
+    if 'reuse_run' in job:
+        prior = Path(job['reuse_run'])
+        record = read_json(prior / 'run.json')
+        old = record['identity']
+        if record['run_id'] != json_hash(old) or prior.name != record['run_id'][:12]:
+            raise ClipError('Invalid reuse_run identity')
+        for key in ('version', 'source', 'external_audio', 'tools', 'code'):
+            if identity.get(key) != old.get(key):
+                raise ClipError('Cannot reuse changed ' + key)
+        if job.get('external_audio') != old['job'].get('external_audio'):
+            raise ClipError('Cannot reuse changed external_audio')
+        if 'transcript' in job and identity['transcript_sha256'] != old.get('transcript_sha256'):
+            raise ClipError('Cannot reuse a different transcript')
+        identity['reused_transcript'] = json_hash(current_transcript({'work': prior}))
+        if 'external_audio' in job:
+            base = Path(old['job'].get('reuse_run', prior))
+            if base != prior:
+                raise ClipError('Use the original prepared run to reuse audio')
+            if not (prior / 'external-audio' / 'complete.json').is_file():
+                raise ClipError('No completed external audio to reuse')
     run_id = json_hash(identity)
     work = confined(job['output_dir'], '.work/' + run_id[:12])
     write_json(work / 'run.json', {'run_id': run_id, 'identity': identity})
@@ -163,7 +195,8 @@ def ensure_external(context):
         return None
     if 'prepared_external' not in context:
         emit('external_audio_starting', note='Align and optimize once; matching completed audio is reused.')
-        context['prepared_external'] = prepare_external_audio(context)
+        prior = context['job'].get('reuse_run')
+        context['prepared_external'] = prepare_external_audio(dict(context, work=Path(prior), readonly=True) if prior else context)
         emit('external_audio_ready', audio=context['prepared_external']['path'],
              report=context['prepared_external']['report_path'])
     return context['prepared_external']
@@ -200,7 +233,11 @@ def audio_for_asr(context):
 
 def prepare_transcript(context, *, merge_only=False):
     job, work = context['job'], context['work']
-    if 'transcript' in job:
+    if 'reuse_run' in job:
+        result = current_transcript({'work': Path(job['reuse_run'])})
+        if json_hash(result) != context['identity']['reused_transcript']:
+            raise ClipError('Reused transcript changed')
+    elif 'transcript' in job:
         if full_sha256(job['transcript']) != context['identity']['transcript_sha256']:
             raise ClipError('Imported transcript changed')
         result = load_transcript(job['transcript'], context['duration'])
@@ -338,6 +375,7 @@ def extraction_plan(context, path):
 def check_delivery(context, plan, mode='time'):
     if mode not in {'time', 'media'}:
         raise ClipError('Check mode must be time or media')
+    subtitles = context['job']['subtitles']
     root = Path(context['job']['output_dir']) / '交付'
     transcript = current_transcript(context)
     summary_path = context['work'] / 'exports' / plan['plan_sha256'][:12] / 'complete.json'
@@ -355,9 +393,11 @@ def check_delivery(context, plan, mode='time'):
             raise ClipError(f'Planned clip missing: {clip["clip_id"]}')
         result = completed[clip['clip_id']]
         folder = confined(root, clip['folder'])
-        video, srt = folder / (clip['stem'] + '.mov'), folder / (clip['stem'] + '.srt')
-        if not video.is_file() or video.stat().st_size <= 0 or not srt.is_file():
-            raise ClipError(f'Missing video/subtitle pair: {folder / clip["stem"]}')
+        video, srt = folder / (clip['file_stem'] + '.mov'), folder / (clip['file_stem'] + '.srt')
+        if not video.is_file() or video.stat().st_size <= 0:
+            raise ClipError(f'Missing or empty video: {video}')
+        if subtitles and not srt.is_file():
+            raise ClipError(f'Missing subtitle: {srt}')
         stat, expected = video.stat(), result.get('output_fingerprint', {})
         if stat.st_size != expected.get('size') or stat.st_mtime_ns != expected.get('mtime_ns'):
             raise ClipError(f'Exported file changed after its measured export: {video}')
@@ -371,7 +411,7 @@ def check_delivery(context, plan, mode='time'):
             raise ClipError(f'Exported duration is incomplete: {video}')
         if bool(result.get('audio_replaced')) != ('external_audio' in context['job']):
             raise ClipError(f'External audio replacement missing: {video}')
-        if srt.read_text(encoding='utf-8-sig') != clip_subtitles(transcript, clip, result):
+        if subtitles and srt.read_text(encoding='utf-8-sig') != clip_subtitles(transcript, clip, result):
             raise ClipError(f'Subtitle no longer matches the planned range: {srt}')
         if mode == 'media':
             if fingerprint(video) != expected:
@@ -390,7 +430,9 @@ def check_delivery(context, plan, mode='time'):
     return {'run_id': context['run_id'], 'delivery': str(root), 'clips': len(plan['clips']),
             'topics': len({c['topic_id'] for c in plan['clips']}),
             'not_found_topic_ids': plan['not_found_topic_ids'], 'check_mode': mode,
-            'check': 'source-time ranges, measured durations, unchanged file stats, subtitles and descriptions checked',
+            'subtitles': subtitles,
+            'check': 'source-time ranges, measured durations, unchanged file stats and descriptions checked'
+                     + (', subtitles checked' if subtitles else ''),
             'external_audio_replaced': 'external_audio' in context['job']}
 
 
@@ -417,9 +459,12 @@ def export_plan(context, plan):
                              target_dir=confined(root, clip['folder']), work_dir=export_work / clip['clip_id'],
                              export_settings=job['export'], external_audio=external,
                              source_fingerprint=context['identity']['source'], tool_fingerprints=context['identity']['tools'])
-        write_text(confined(root, clip['folder']) / (clip['stem'] + '.srt'), clip_subtitles(transcript, clip, result))
+        if job['subtitles']:
+            write_text(confined(root, clip['folder']) / (clip['file_stem'] + '.srt'), clip_subtitles(transcript, clip, result))
         results.append({'clip_id': clip['clip_id'], **{k: v for k, v in result.items() if k != 'reused'}})
-        emit('clip_saved', topic_id=clip['topic_id'], file=result['file'],
+        emit('clip_saved', clip_id=clip['clip_id'], completed=len(results), total=len(plan['clips']),
+             eta_seconds=round((time.perf_counter()-tick)*(len(plan['clips'])-len(results))/len(results),1),
+             mode=result['mode'], topic_id=clip['topic_id'], file=result['file'],
              source_start=clip['start'], source_end=clip['end'],
              actual_source_start=result.get('actual_source_start'), actual_source_end=result.get('actual_source_end'),
              reencoded=result['reencoded'], audio_replaced=result.get('audio_replaced', False))
@@ -438,18 +483,37 @@ def export_plan(context, plan):
     return result
 
 
+def recut(context, plan, clip_id, mode=None):
+    clip = next((c for c in plan['clips'] if c['clip_id'] == clip_id), None)
+    if not clip:
+        raise ClipError('Unknown clip in revised plan')
+    settings = dict(context['job']['export'])
+    if mode:
+        settings['mode'] = mode
+    isolated = dict(plan, clips=[clip], revision_settings=settings)
+    isolated['plan_sha256'] = json_hash(isolated)
+    dest = confined(context['job']['output_dir'], 'revisions/' + clip_id + '-' + isolated['plan_sha256'][:12])
+    ensure_external(context)
+    revision = dict(context, job=dict(context['job'], output_dir=str(dest), export=settings))
+    result = export_plan(revision, isolated)
+    return dict(result, revision_dir=str(dest), clip_id=clip_id, original_delivery_unchanged=True)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--version', action='version', version=VERSION)
     sub = parser.add_subparsers(dest='command', required=True)
-    for name in ('prepare', 'context', 'export', 'check'):
+    for name in ('prepare', 'context', 'export', 'check', 'recut'):
         command = sub.add_parser(name)
         command.add_argument('--job', required=True)
         if name == 'prepare':
             command.add_argument('--merge-only', action='store_true')
         if name == 'context':
             command.add_argument('--at', type=float, required=True)
-        if name in ('export', 'check'):
+        if name == 'recut':
+            command.add_argument('--clip-id', required=True)
+            command.add_argument('--mode', choices=('copy', 'accurate', 'smart'))
+        if name in ('export', 'check', 'recut'):
             command.add_argument('--plan', required=True)
         if name == 'check':
             command.add_argument('--mode', choices=('time', 'media'), default='time')
@@ -472,6 +536,9 @@ def main(argv=None):
             emit('context', **context_at(current_transcript(context), args.at, context['duration']))
         else:
             plan = extraction_plan(context, args.plan)
+            if args.command == 'recut':
+                emit('recut', **recut(context, plan, args.clip_id, args.mode))
+                return 0
             if args.command == 'export':
                 result = export_plan(context, plan)
             else:

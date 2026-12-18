@@ -111,13 +111,15 @@ class ControllerIntegrationTests(unittest.TestCase):
                                    {'start': 30, 'end': 36, 'text': 'A 第二次出现'}]}
         write_json(cls.work / 'transcript.json', transcript)
 
-    def setup_job(self, suffix, mode=None):
+    def setup_job(self, suffix, mode=None, subtitles=None):
         out = self.work / suffix
         path = self.work / (suffix + '.job.json')
         data = {'schema_version': 2, 'project_id': 'Synthetic extraction test',
                 'video': str(self.source), 'topics': str(self.work / 'topics.csv'),
                 'output_dir': str(out), 'tools': {'ffmpeg': FFMPEG, 'ffprobe': FFPROBE},
                 'transcript': str(self.work / 'transcript.json')}
+        if subtitles is not None:
+            data['subtitles'] = subtitles
         if mode is not None:
             data['export'] = {'mode': mode}
         write_json(path, data)
@@ -148,8 +150,59 @@ class ControllerIntegrationTests(unittest.TestCase):
         self.assertEqual(stderr.stat().st_size, 0)
         return events
 
+    def test_cached_asr_without_model(self):
+        from clipper import open_run, prepare_transcript, load_job
+        from common import json_hash
+        job, out = self.setup_job('old-asr')
+        data = read_json(job)
+        del data['transcript']
+        original = self.work / 'old-model.json'
+        write_json(original, dict(data, asr={'model': str(self.work)}))
+        old = open_run(original)
+        sample = read_json(self.work / 'transcript.json')
+        write_json(old['work'] / 'transcript.json', sample)
+        write_json(old['work'] / 'transcript.binding.json', {'sha256': json_hash(sample)})
+        new = self.work / 'reuse.json'
+        data.update(reuse_run=str(old['work']), output_dir=str(self.work / 'new'))
+        write_json(new, data)
+        self.assertEqual(prepare_transcript(open_run(new)), sample)
+        conflict = self.work / 'conflict.json'
+        write_json(conflict, dict(data, transcript='transcript.json'))
+        with self.assertRaises(ClipError):
+            open_run(conflict)
+
+    def test_batch_prepare_distinct_outputs(self):
+        from batch import batch
+        a, b = [self.setup_job(s)[0] for s in ('first', 'second')]
+        for label, second in [('good', b), ('bad', a)]:
+            manifest = self.work / (label + '.json')
+            write_json(manifest, [{'job': a.name}, {'job': second.name}])
+            if label == 'good':
+                self.assertEqual(batch('prepare', manifest), 0)
+                for name in ('first', 'second'):
+                    self.assertTrue(list((self.work / name).rglob('transcript.binding.json')))
+            else:
+                with self.assertRaises(ClipError):
+                    batch('prepare', manifest)
+
+    def test_smart_and_recut_isolation(self):
+        job, out = self.setup_job('smart-independent', 'smart', True)
+        run = self.command('prepare', '--job', job)[-1]
+        path = self.work / 'smart-plan.json'
+        write_json(path, dict(schema_version=2, run_id=run['run_id'], not_found_topic_ids=['C'], clips=[
+            dict(topic_id='A', match_start=1, start=0, next_topic_start=None),
+            dict(topic_id='B', match_start=10, start=10, next_topic_start=14)]))
+        events = self.command('export', '--job', job, '--plan', path)
+        self.assertEqual([e['reencoded'] for e in events if e.get('event') == 'clip_saved'], [False, True])
+        def snapshot():
+            return {p: full_sha256(p) for p in (out / '交付').rglob('*') if p.is_file()}
+        before = snapshot()
+        revised = self.command('recut', '--job', job, '--plan', path, '--clip-id', 'C002', '--mode', 'accurate')[-1]
+        self.assertEqual(len(list(Path(revised['delivery']).rglob('*.mov'))), 1)
+        self.assertEqual(before, snapshot())
+
     def test_nested_multiple_topic_delivery_and_resume(self):
-        job, out = self.setup_job('nested')
+        job, out = self.setup_job('nested', subtitles=True)
         prepared = self.command('prepare', '--job', job)[-1]
         self.assertEqual(prepared['source_duration'], 36)
         context = self.command('context', '--job', job, '--at', '21')[-1]
@@ -165,9 +218,9 @@ class ControllerIntegrationTests(unittest.TestCase):
         self.assertEqual((completed['topics'], completed['clips']), (2, 3))
         delivery = out / '交付'
         names = {p.relative_to(delivery).as_posix() for p in delivery.rglob('*') if p.is_file()}
-        self.assertEqual(names, {'A_外层话题/说明.txt', 'A_外层话题/001.mov', 'A_外层话题/001.srt',
-                                 'A_外层话题/002.mov', 'A_外层话题/002.srt',
-                                 'B_内嵌话题/说明.txt', 'B_内嵌话题/001.mov', 'B_内嵌话题/001.srt'})
+        self.assertEqual(names, {'A_外层话题/说明.txt', 'A_外层话题/外层话题_001.mov', 'A_外层话题/外层话题_001.srt',
+                                 'A_外层话题/外层话题_002.mov', 'A_外层话题/外层话题_002.srt',
+                                 'B_内嵌话题/说明.txt', 'B_内嵌话题/内嵌话题.mov', 'B_内嵌话题/内嵌话题.srt'})
         a = (delivery / 'A_外层话题/说明.txt').read_text(encoding='utf-8')
         b = (delivery / 'B_内嵌话题/说明.txt').read_text(encoding='utf-8')
         self.assertEqual(a.splitlines()[:4], ['话题：外层话题', '原片：fictional-source.mp4',
@@ -180,14 +233,14 @@ class ControllerIntegrationTests(unittest.TestCase):
             for removed in ('匹配点', '选定', '包含该话题片段', '本段包含在', '降噪', '听校'):
                 self.assertNotIn(removed, text)
             self.assertNotRegex(text, r'\d+:\d+:\d+|\d+\.\d+秒')
-        self.assertIn('A 中嵌入的 B', (delivery / 'A_外层话题/001.srt').read_text(encoding='utf-8'))
-        self.assertIn('A 中嵌入的 B', (delivery / 'B_内嵌话题/001.srt').read_text(encoding='utf-8'))
+        self.assertIn('A 中嵌入的 B', (delivery / 'A_外层话题/外层话题_001.srt').read_text(encoding='utf-8'))
+        self.assertIn('A 中嵌入的 B', (delivery / 'B_内嵌话题/内嵌话题.srt').read_text(encoding='utf-8'))
         # Copy mode can include lead-in before the first spoken segment. Check
         # every cue against the independently probed playback origin and actual
         # source range instead of forcing the first cue to playback zero.
         records = self.assert_subtitles_follow_actual_media(out)
         self.assertTrue(all(not result['reencoded'] for result in records))
-        outer = next(result for result in records if Path(result['file']).relative_to(delivery).as_posix() == 'A_外层话题/001.mov')
+        outer = next(result for result in records if Path(result['file']).relative_to(delivery).as_posix() == 'A_外层话题/外层话题_001.mov')
         self.assertLess(outer['actual_source_start'], outer['requested_start'])
         self.assertGreater(outer['actual_source_end'], outer['requested_end'])
         before = {str(p): full_sha256(p) for p in delivery.rglob('*.mov')}
@@ -199,7 +252,7 @@ class ControllerIntegrationTests(unittest.TestCase):
         # Preserve the original complete delivery and exercise incomplete copied subtitle.
         copied = self.work / 'copied-damaged-delivery'
         shutil.copytree(delivery, copied)
-        (copied / 'A_外层话题/001.srt').write_text('模拟不完整字幕', encoding='utf-8')
+        (copied / 'A_外层话题/外层话题_001.srt').write_text('模拟不完整字幕', encoding='utf-8')
         import clipper
         context_obj = clipper.open_run(job)
         plan_obj = clipper.extraction_plan(context_obj, plan_path)
@@ -215,7 +268,7 @@ class ControllerIntegrationTests(unittest.TestCase):
                                                     'damaged_subtitle_rejected': True, 'delivery': str(delivery)})
 
     def test_accurate_cli_subtitles_and_requested_boundaries(self):
-        job, out = self.setup_job('accurate', mode='accurate')
+        job, out = self.setup_job('accurate', mode='accurate', subtitles=True)
         prepared = self.command('prepare', '--job', job)[-1]
         plan_path = self.work / 'accurate.plan.json'
         write_json(plan_path, {'schema_version': 2, 'run_id': prepared['run_id'],
@@ -230,6 +283,45 @@ class ControllerIntegrationTests(unittest.TestCase):
             self.assertEqual(result['actual_source_start'], result['requested_start'])
             self.assertEqual(result['actual_source_end'], result['requested_end'])
         self.assertEqual(self.command('check', '--job', job, '--plan', plan_path)[-1]['clips'], 2)
+
+    def test_default_export_and_media_check_without_subtitles(self):
+        job, out = self.setup_job('default')
+        prepared = self.command('prepare', '--job', job)[-1]
+        path = self.work / 'default.plan.json'
+        write_json(path, {'schema_version': 2, 'run_id': prepared['run_id'],
+                          'clips': [{'topic_id': 'B', 'match_start': 11, 'start': 10, 'next_topic_start': 14}],
+                          'not_found_topic_ids': ['A', 'C']})
+        self.assertFalse(self.command('export', '--job', job, '--plan', path)[-1]['subtitles'])
+        self.assertEqual({p.name for p in (out / '交付').rglob('*') if p.is_file()}, {'内嵌话题.mov', '说明.txt'})
+        self.assertFalse(self.command('check', '--job', job, '--plan', path, '--mode', 'media')[-1]['subtitles'])
+
+    def test_smart_recut(self):
+        job, out = self.setup_job('smart', mode='smart', subtitles=True)
+        run = self.command('prepare', '--job', job)[-1]
+        path = self.work / 'smart.json'
+        plan = dict(schema_version=2, run_id=run['run_id'], clips=[dict(topic_id='A', match_start=1, start=0, next_topic_start=None), dict(topic_id='B', match_start=11, start=10, next_topic_start=14)], not_found_topic_ids=['C'])
+        write_json(path, plan)
+        events = self.command('export','--job',job,'--plan',path)
+        self.assertEqual([e['mode'] for e in events if e['event']=='clip_saved'], ['copy','accurate'])
+        before = {p:full_sha256(p) for p in (out/'交付').rglob('*.mov')}
+        plan['clips'][1]['start'] = 9
+        new = write_json(self.work/'revision.json', plan)
+        revision = self.command('recut','--job',job,'--plan',new,'--clip-id','C002','--mode','accurate')[-1]
+        self.assertEqual(len(list(Path(revision['delivery']).rglob('*.mov'))),1)
+        self.assertEqual(before, {p:full_sha256(p) for p in (out/'交付').rglob('*.mov')})
+
+    def test_batch_reuse(self):
+        from batch import batch
+        job, out = self.setup_job('prior')
+        run = self.command('prepare','--job',job)[-1]
+        topics = write_text(self.work/'extra.csv','id,title\nD,extra\n')
+        rows = []
+        for i in ('one','two'):
+            new = dict(read_json(job), reuse_run=run['run_dir'], topics=str(topics), output_dir=str(self.work/i))
+            rows.append(dict(job=str(write_json(self.work/(i+'.json'), new))))
+        self.assertEqual(batch('prepare',write_json(self.work/'batch.json',rows)),0)
+        for i in ('one','two'):
+            self.assertEqual(read_json(next((self.work/i).rglob('transcript.json'))),read_json(run['transcript']))
 
     def test_zero_found_topics_does_not_invent_video(self):
         job, out = self.setup_job('zero')

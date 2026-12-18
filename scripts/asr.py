@@ -19,7 +19,7 @@ import wave
 from common import ClipError, fingerprint, json_hash, read_json, write_json
 
 SCHEMA_VERSION = 1
-IMPLEMENTATION = "live-topic-clipper-asr-v1"
+IMPLEMENTATION = "live-topic-clipper-asr-v2"
 
 
 def _number(value, label: str) -> float:
@@ -70,7 +70,8 @@ def make_identity(*, audio: Path, model: Path, device: str, compute_type: str,
             "vad_filter": vad_filter, "vad_parameters": {"min_silence_duration_ms": 700},
             "condition_on_previous_text": False, "cpu_threads": 8, "num_workers": 1,
             "sample_rate": 16000, "channels": 1, "sample_width": 2,
-            "segment_assignment": "midpoint", "deduplication": "exact_text_with_temporal_containment",
+            "segment_assignment": "all_chunks_temporal_seam_reconciliation",
+            "deduplication": "cross_chunk_text_and_temporal_overlap",
         },
         "packages": _package_versions(),
     }
@@ -140,27 +141,97 @@ def _validate_chunk(part, identity: dict, bounds: dict, path: Path) -> list[dict
     return segments
 
 
+def _seam_text_key(segment: dict) -> str:
+    """Normalise harmless ASR whitespace/case differences, not the transcript text."""
+    return " ".join(segment["text"].split()).casefold()
+
+
+def _timing_interval(item: dict) -> tuple[float, float]:
+    """Use measured word bounds when available; segment bounds can be padded."""
+    words = item["segment"].get("words") or []
+    if words:
+        return min(word["start"] for word in words), max(word["end"] for word in words)
+    segment = item["segment"]
+    return segment["start"], segment["end"]
+
+
+def _same_seam_utterance(left: dict, right: dict) -> bool:
+    """Whether two cross-chunk hypotheses likely describe the same timed utterance."""
+    if left["chunk"] == right["chunk"] or left["text_key"] != right["text_key"]:
+        return False
+    a_start, a_end = _timing_interval(left)
+    b_start, b_end = _timing_interval(right)
+    a_duration, b_duration = a_end - a_start, b_end - b_start
+    shorter = min(a_duration, b_duration)
+    if shorter <= 0:
+        return False
+    overlap = min(a_end, b_end) - max(a_start, b_start)
+    if overlap / shorter < 0.5:
+        return False
+    center_delta = abs((a_start + a_end - b_start - b_end) / 2)
+    if center_delta > min(0.5, max(0.25, shorter * 0.2)):
+        return False
+    # Normally the read windows overlap. Allow a small gap for the 25 ms segment
+    # validation tolerance when users configure zero context.
+    x, y = left["bounds"], right["bounds"]
+    overlap_window = min(x.get("read_end", x["end"]), y.get("read_end", y["end"])) - max(
+        x.get("read_start", x["start"]), y.get("read_start", y["start"]))
+    return overlap_window >= -0.05
+
+
+def _seam_quality(item: dict) -> tuple:
+    """Prefer the strongest measured hypothesis without synthesising timestamps."""
+    segment, bounds = item["segment"], item["bounds"]
+    duration = segment["end"] - segment["start"]
+    core_overlap = max(0.0, min(segment["end"], bounds["end"]) - max(segment["start"], bounds["start"]))
+    confidence = segment.get("avg_logprob", -math.inf)
+    if isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or not math.isfinite(confidence):
+        confidence = -math.inf
+    return (float(confidence), core_overlap / duration if duration > 0 else 0.0,
+            len(segment.get("words", [])), -segment["start"])
+
+
 def merge_segments(parts: list[tuple[dict, list[dict]]]) -> tuple[list[dict], int]:
-    """Retain whole midpoint-owned segments; remove only exact contained repeats."""
-    owned = []
-    for bounds, segments in parts:
-        owned.extend(deepcopy(s) for s in segments
-                     if bounds["start"] <= (s["start"] + s["end"]) / 2 < bounds["end"])
-    owned.sort(key=lambda s: (s["start"], -s["end"], s["text"]))
-    result, by_text, removed = [], {}, 0
-    for candidate in owned:
-        # Index matching text; repeated filler stays distinct unless its real
-        # time interval is contained in an already retained exact-text segment.
-        text_key = candidate["text"].strip()
-        duplicate = any(earlier["start"] <= candidate["start"] + 1e-6 and
-                        earlier["end"] >= candidate["end"] - 1e-6
-                        for earlier in by_text.get(text_key, []))
-        if duplicate:
-            removed += 1
-        else:
-            result.append(candidate)
-            by_text.setdefault(text_key, []).append(candidate)
-    result.sort(key=lambda s: (s["start"], s["end"]))
+    """Keep all chunks' segments and suppress only matching overlapping seam hypotheses.
+
+    Midpoint ownership can discard both copies when tiny timestamp shifts place
+    duplicate hypotheses on opposite sides of a chunk boundary. Reconcile the
+    hypotheses themselves instead; identical text at distinct times and repeated
+    text within one chunk remain separate occurrences.
+    """
+    candidates = []
+    for chunk, (bounds, segments) in enumerate(parts):
+        for segment in segments:
+            entry = deepcopy(segment)
+            candidates.append({"chunk": chunk, "bounds": bounds, "segment": entry,
+                               "text_key": _seam_text_key(entry)})
+    candidates.sort(key=lambda item: (_timing_interval(item)[0], _timing_interval(item)[1], item["chunk"]))
+
+    retained, active_by_text, removed = [], {}, 0
+    for candidate in candidates:
+        text_key = candidate["text_key"]
+        candidate_start, _ = _timing_interval(candidate)
+        active = active_by_text.setdefault(text_key, [])
+        # Since candidates are ordered by measured start, expired intervals
+        # cannot match this or any later candidate.
+        active[:] = [index for index in active
+                     if _timing_interval(retained[index])[1] > candidate_start]
+        matches = [index for index in active
+                   if _same_seam_utterance(retained[index], candidate)]
+        if not matches:
+            retained.append(candidate)
+            active.append(len(retained) - 1)
+            continue
+        # Match the nearest temporal hypothesis rather than allowing one long
+        # segment to bridge and collapse two genuine repetitions.
+        duplicate_index = min(matches, key=lambda index: abs(
+            sum(_timing_interval(retained[index])) - sum(_timing_interval(candidate))))
+        removed += 1
+        if _seam_quality(candidate) > _seam_quality(retained[duplicate_index]):
+            retained[duplicate_index] = candidate
+
+    result = [item["segment"] for item in retained]
+    result.sort(key=lambda segment: (segment["start"], segment["end"]))
     for number, segment in enumerate(result, 1):
         segment["id"] = f"S{number:06d}"
     return result, removed
